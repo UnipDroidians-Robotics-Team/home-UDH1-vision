@@ -446,7 +446,8 @@
             source: sourceSelect.value,
             enable_yolo: yoloToggle.checked,
             enable_face_rec: faceRecToggle.checked,
-            threshold: parseFloat(thresholdRange.value) / 100
+            threshold: parseFloat(thresholdRange.value) / 100,
+            view_mode: currentViewMode
         };
         
         socket.send(JSON.stringify(payload));
@@ -481,6 +482,9 @@
             mainStreamBadge.textContent = "CV";
             mainStreamBadge.className = "stream-badge badge-purple";
         }
+
+        // Notifica o backend sobre a mudança do feed para otimização de processamento
+        sendSettings();
     }
 
     // --- BIND DE EVENT LISTENERS ---

@@ -207,7 +207,16 @@ class YoloEngine(PerceptionEngine):
         Processa o frame e retorna a lista de objetos estruturados com cor, distância e coordenadas 3D.
         """
         # Detecção de objetos YOLOv8
-        results = self.model(color_frame, conf=self.threshold, verbose=False)
+        # Otimização: se rodando em CPU (sem CUDA), reduz imgsz para 320 para acelerar a inferência
+        device = "cpu"
+        try:
+            if hasattr(self.model, "device"):
+                device = str(self.model.device)
+        except Exception:
+            pass
+        
+        imgsz = 320 if "cpu" in device.lower() else 640
+        results = self.model(color_frame, conf=self.threshold, verbose=False, imgsz=imgsz)
         
         detections = []
         is_sim = hasattr(source, "source_input") # Se tiver "source_input", é a classe FallbackSource (Simulação)

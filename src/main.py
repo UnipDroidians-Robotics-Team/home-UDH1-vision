@@ -45,6 +45,7 @@ class SystemState:
         self.yolo_threshold: float = 0.45
         self.enable_yolo: bool = True
         self.enable_face_rec: bool = False
+        self.view_mode: str = "rgb"  # rgb, depth, edge, motion
         
         self.active_source: Optional[FrameSource] = None
         self.yolo_engine: Optional[YoloEngine] = None
@@ -221,6 +222,11 @@ def video_processing_loop():
                 except Exception as e:
                     print(f"[CORE] Erro durante inferência facial: {e}")
                 
+        # No início da iteração, capturar o tempo inicial e o modo de visualização
+        start_time = time.time()
+        with state.lock:
+            current_view_mode = state.view_mode
+
         # Calcula o FPS
         frame_count += 1
         elapsed = time.time() - fps_time
@@ -229,61 +235,59 @@ def video_processing_loop():
             frame_count = 0
             fps_time = time.time()
 
-        # --- PAINEL 3: DETECÇÃO DE BORDAS (CANNY) ---
-        gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
-        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-        edges = cv2.Canny(blurred, 40, 120)
-        # Converte para BGR colorido (linhas ciano sobre fundo preto)
-        edge_bgr = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
-        edge_bgr[edges > 0] = [255, 220, 0]  # Linhas cor âmbar neon
+        # Estruturar o pacote de transmissão básico
+        payload = {
+            "fps": round(fps, 1),
+            "is_realsense": state.is_realsense_active,
+            "detections": detections,
+            "view_mode": current_view_mode
+        }
 
-        # --- PAINEL 4: MAPA DE MOVIMENTO (FRAME DIFF) ---
-        if prev_gray is not None:
-            diff = cv2.absdiff(prev_gray, gray)
-            _, motion_mask = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-            motion_mask = cv2.dilate(motion_mask, kernel, iterations=2)
-            # Cria heatmap colorido: fundo escuro, movimento em roxo/ciano
-            motion_bgr = np.zeros_like(color_frame)
-            motion_bgr[motion_mask > 0] = [226, 43, 138]  # Magenta neon
-            # Sobreposição leve do frame original para contexto
-            motion_overlay = cv2.addWeighted(color_frame, 0.25, motion_bgr, 0.85, 0)
-        else:
-            motion_overlay = np.zeros_like(color_frame)
-        prev_gray = gray.copy()
-
-        # Colorir o mapa de profundidade
-        depth_colormap = state.active_source.get_depth_colormap()
-        if depth_colormap is None:
-            # Caso não tenha colormap, cria um preto padrão
-            depth_colormap = np.zeros_like(color_frame)
-            
-        # Comprimir imagens em JPEG para transmissão via WebSockets
         try:
-            _, color_jpg  = cv2.imencode('.jpg', annotated_frame,  [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-            _, depth_jpg  = cv2.imencode('.jpg', depth_colormap,   [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-            _, edge_jpg   = cv2.imencode('.jpg', edge_bgr,         [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-            _, motion_jpg = cv2.imencode('.jpg', motion_overlay,   [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+            # Compressão e codificação seletiva: economiza CPU e banda de rede
+            if current_view_mode == "rgb":
+                _, color_jpg = cv2.imencode('.jpg', annotated_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                color_base64 = base64.b64encode(color_jpg).decode('utf-8')
+                payload["color_frame"] = "data:image/jpeg;base64," + color_base64
+                
+            elif current_view_mode == "depth":
+                depth_colormap = state.active_source.get_depth_colormap()
+                if depth_colormap is None:
+                    depth_colormap = np.zeros_like(color_frame)
+                _, depth_jpg = cv2.imencode('.jpg', depth_colormap, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                depth_base64 = base64.b64encode(depth_jpg).decode('utf-8')
+                payload["depth_frame"] = "data:image/jpeg;base64," + depth_base64
+                
+            elif current_view_mode == "edge":
+                gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
+                blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+                edges = cv2.Canny(blurred, 40, 120)
+                edge_bgr = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
+                edge_bgr[edges > 0] = [255, 220, 0]  # Âmbar neon
+                _, edge_jpg = cv2.imencode('.jpg', edge_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+                edge_base64 = base64.b64encode(edge_jpg).decode('utf-8')
+                payload["edge_frame"] = "data:image/jpeg;base64," + edge_base64
+                
+            elif current_view_mode == "motion":
+                gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
+                if prev_gray is not None:
+                    diff = cv2.absdiff(prev_gray, gray)
+                    _, motion_mask = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
+                    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+                    motion_mask = cv2.dilate(motion_mask, kernel, iterations=2)
+                    motion_bgr = np.zeros_like(color_frame)
+                    motion_bgr[motion_mask > 0] = [226, 43, 138]  # Magenta neon
+                    motion_overlay = cv2.addWeighted(color_frame, 0.25, motion_bgr, 0.85, 0)
+                else:
+                    motion_overlay = np.zeros_like(color_frame)
+                _, motion_jpg = cv2.imencode('.jpg', motion_overlay, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+                motion_base64 = base64.b64encode(motion_jpg).decode('utf-8')
+                payload["motion_frame"] = "data:image/jpeg;base64," + motion_base64
 
-            # Codificar em Base64
-            color_base64  = base64.b64encode(color_jpg).decode('utf-8')
-            depth_base64  = base64.b64encode(depth_jpg).decode('utf-8')
-            edge_base64   = base64.b64encode(edge_jpg).decode('utf-8')
-            motion_base64 = base64.b64encode(motion_jpg).decode('utf-8')
+            # Atualiza prev_gray de forma rápida para futura detecção de movimento
+            prev_gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
 
-            # Estruturar pacote de transmissão
-            payload = {
-                "fps": round(fps, 1),
-                "is_realsense": state.is_realsense_active,
-                "detections": detections,
-                "color_frame":  "data:image/jpeg;base64," + color_base64,
-                "depth_frame":  "data:image/jpeg;base64," + depth_base64,
-                "edge_frame":   "data:image/jpeg;base64," + edge_base64,
-                "motion_frame": "data:image/jpeg;base64," + motion_base64,
-            }
-            
             # Enviar dados para os clientes conectados
-            # Usar loop do asyncio rodando na thread principal para enviar
             asyncio.run_coroutine_threadsafe(
                 manager.broadcast_json(payload), 
                 main_loop
@@ -292,8 +296,10 @@ def video_processing_loop():
         except Exception as e:
             print(f"[CORE] Erro de compressão/transmissão: {e}")
             
-        # Controlar taxa de frames (~30 FPS máximo) para não sobrecarregar
-        time.sleep(0.03)
+        # Controlar taxa de frames dinamicamente para atingir ~30 FPS (33ms por loop)
+        elapsed_loop = time.time() - start_time
+        sleep_time = max(0.001, 0.033 - elapsed_loop)
+        time.sleep(sleep_time)
 
     print("[CORE] Loop de processamento de vídeo finalizado.")
 
@@ -329,6 +335,8 @@ async def websocket_endpoint(websocket: WebSocket):
                         state.enable_yolo = bool(cmd["enable_yolo"])
                     if "enable_face_rec" in cmd:
                         state.enable_face_rec = bool(cmd["enable_face_rec"])
+                    if "view_mode" in cmd:
+                        state.view_mode = str(cmd["view_mode"])
                 print(f"[WS] Configurações atualizadas: {cmd}")
                 
     except WebSocketDisconnect:
