@@ -5,6 +5,7 @@ Este guia orienta no treinamento de um modelo de visão computacional personaliz
 ---
 
 ## 📋 Pré-requisitos
+
 Certifique-se de que possui as dependências atualizadas no seu ambiente virtual (`.venv`):
 ```bash
 pip install ultralytics roboflow
@@ -15,6 +16,7 @@ pip install ultralytics roboflow
 ## 1. Preparando seu Dataset no Roboflow
 
 ### Passo 1.1: Criar Conta e Novo Projeto
+
 1. Acesse o **[Roboflow](https://roboflow.com/)** e faça login (ou crie uma conta gratuita).
 2. No seu painel principal, clique em **Create New Project**.
 3. Preencha as informações:
@@ -24,11 +26,13 @@ pip install ultralytics roboflow
 4. Clique em **Create Project**.
 
 ### Passo 1.2: Enviar e Rotular Imagens
+
 1. Arraste e solte fotos dos objetos que deseja detectar (tire fotos sob diferentes ângulos, distâncias e iluminações).
 2. Na aba **Annotate**, selecione as imagens enviadas e use a ferramenta de retângulo (tecla `B`) para desenhar caixas delimitadoras ao redor de cada objeto, associando-o ao nome da respectiva classe.
 3. Quando terminar todas as marcações, clique em **Add to Dataset** (geralmente dividindo em 70% Train, 20% Valid, 10% Test).
 
 ### Passo 1.3: Gerar a Versão do Dataset
+
 1. Vá para a aba **Generate** na lateral esquerda.
 2. (Opcional) Adicione etapas de pré-processamento ou aumento de dados (como rotações, blur, ruído, etc.) para tornar o modelo mais robusto.
 3. Clique em **Generate** no topo direito da tela. O Roboflow criará a Versão 1 (ex: `v1`) do seu dataset.
@@ -54,13 +58,17 @@ Temos um script interativo no projeto que automatiza todo o download do dataset 
 
 1. Abra o terminal na pasta raiz do projeto.
 2. Certifique-se de que o seu ambiente virtual está ativado:
+
    ```powershell
    .venv\Scripts\Activate.ps1
    ```
+
 3. Execute o script de treinamento:
+
    ```bash
    python scripts/train_custom.py
    ```
+
 4. O script solicitará suas informações em tempo de execução:
    - Digite sua **Private API Key**.
    - Digite o **Workspace ID**.
@@ -69,6 +77,7 @@ Temos um script interativo no projeto que automatiza todo o download do dataset 
    - Insira o número de épocas (ex: `50` para um treinamento básico ou `100` para melhor acurácia).
 
 O script irá:
+
 - Baixar as fotos rotuladas no formato YOLOv8 correto.
 - Iniciar o treino usando a rede pré-treinada leve do YOLOv8 Nano (`yolov8n.pt`).
 - Exportar e **copiar automaticamente** o melhor modelo gerado (`best.pt`) para o diretório `models/` do projeto.
@@ -82,9 +91,13 @@ O script irá:
 O **PerceptionEngine** foi otimizado para detectar automaticamente quando há um modelo personalizado no diretório `models/`.
 
 1. Inicie o sistema normalmente:
+
    ```bash
    python start_test.py
    ```
+
 2. Observe a saída do terminal. Você deverá ver uma mensagem parecida com:
+
    `[YOLO] Modelo personalizado detectado e priorizado: 'models\best.pt'`
+
 3. Abra a interface web do dashboard. O sistema passará a detectar e traçar bounding boxes nos objetos customizados que você treinou!

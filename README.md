@@ -51,20 +51,28 @@ Computer_Vision_Unip_Droidians/
 
 1. **Clone o repositório** e entre na pasta.
 2. **Crie e ative o ambiente virtual**:
+
    ```powershell
    python -m venv .venv
    .venv\Scripts\Activate.ps1
    ```
+
 3. **Instale as dependências**:
+
    ```powershell
    pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow
    ```
+
 4. **Cadastre rostos conhecidos (Opcional)**:
+
    Cole fotos frontais nítidas dos integrantes da equipe na pasta [`src/static/known_faces/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/static/known_faces/) salvando como `nome.jpg`.
+
 5. **Execute a aplicação com um único comando**:
+
    ```powershell
    python start_test.py
    ```
+
 6. Abra seu navegador em: **`http://127.0.0.1:8000`**
 
 ---
@@ -74,6 +82,7 @@ Computer_Vision_Unip_Droidians/
 O repositório é estruturado como um pacote nativo do ROS 2 (`ament_python`), permitindo sua compilação em workspaces como o `colcon`.
 
 ### 1. Compilação no Workspace
+
 Mova ou faça link simbólico do repositório dentro do seu workspace (ex: `~/athome_ws/src/`) e compile:
 ```bash
 cd ~/athome_ws
@@ -82,11 +91,13 @@ source install/setup.bash
 ```
 
 ### 2. Executando o Nó Standalone (Headless)
+
 Para rodar a percepção de imagem e publicar as detecções em tópicos do ROS 2 sem o servidor web:
 ```bash
 ros2 run computer_vision_unip_droidians vision_node
 ```
 **Tópicos Publicados:**
+
 - `/droidians/vision/detections` (`std_msgs/msg/String`): Payload JSON contendo as classes, coordenadas 3D $(X,Y,Z)$, distância e cor dominante dos alvos.
 - `/droidians/vision/image_raw` (`sensor_msgs/msg/Image`): Imagem colorida anotada (com bounding boxes).
 - `/droidians/vision/depth_raw` (`sensor_msgs/msg/Image`): Mapa de calor da profundidade (colormap).
@@ -97,9 +108,13 @@ ros2 run computer_vision_unip_droidians vision_node
 
 O script `start_test.py` é totalmente multiplataforma. Para iniciar o painel web no Ubuntu ou WSL2:
 ```bash
+
 # Ativar ambiente virtual linux
+
 source .venv/bin/activate
+
 # Iniciar stack de visão
+
 python start_test.py
 ```
 *(No Linux, o script buscará automaticamente o navegador Google Chrome, Chromium ou Edge para abrir a janela do dashboard local).*
@@ -107,7 +122,9 @@ python start_test.py
 ---
 
 ## 📘 Manuais Detalhados
+
 Para instruções aprofundadas, consulte a pasta [`docs/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs):
+
 - 📄 [Manual de Instalação e Execução](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_EXECUCAO.md)
 - 📄 [Manual Prático de Operação](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_PRATICO.md)
 - 📄 [Manual Técnico de Arquitetura](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_TECNICO.md)

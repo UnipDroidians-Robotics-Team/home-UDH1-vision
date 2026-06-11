@@ -927,4 +927,10 @@ input:checked + .slider:before {
     }
 }
 
-
+/* Correções de Linter de Estilo (Remoção de Estilos Inline) */
+#main-stream-badge {
+    display: none;
+}
+.panel-section-title.mt-16 {
+    margin-top: 16px;
+}

@@ -65,7 +65,7 @@ python scripts/test_env.py
 
 ```text
 ==================================================
- VERIFICAÇÃO DE AMBIENTE - DROIDIANS REAL SENSE CV 
+ VERIFICAÇÃO DE AMBIENTE - DROIDIANS REAL SENSE CV
 ==================================================
 [OK] OpenCV carregado. Versão: 4.13.0
 [OK] NumPy carregado. Versão: 1.26.4
@@ -92,8 +92,11 @@ Para iniciar o servidor, execute: python src/main.py
    ```
 
 3. O terminal exibirá:
+
    `INFO: Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)`
+
 4. Abra o seu navegador web favorito (Chrome, Edge ou Firefox) e acesse:
+
    👉 **`http://127.0.0.1:8000`**
 
 ---
