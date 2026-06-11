@@ -778,14 +778,14 @@ input:checked + .slider:before {
 .radar-layout-container {
     display: flex;
     flex-direction: row;
-    gap: 24px;
+    gap: 32px;
     align-items: center;
     justify-content: flex-start;
     width: 100%;
 }
 
 .radar-canvas-wrapper {
-    flex-shrink: 0;
+    flex: 0 0 480px;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -793,6 +793,7 @@ input:checked + .slider:before {
 
 .radar-stats-panel {
     flex: 1;
+    max-width: 500px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -869,18 +870,26 @@ input:checked + .slider:before {
     background: #050608;
     border-radius: 10px;
     border: 1px solid var(--border-color);
+    max-width: 100%;
+    height: auto;
 }
 
 /* Responsividade do Radar */
-@media (max-width: 768px) {
+@media (max-width: 900px) {
     .radar-layout-container {
         flex-direction: column;
         align-items: center;
         gap: 16px;
     }
     
+    .radar-canvas-wrapper {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+    
     .radar-stats-panel {
         width: 100%;
+        max-width: 100%;
     }
 }
 
