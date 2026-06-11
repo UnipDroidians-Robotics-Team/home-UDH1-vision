@@ -163,7 +163,7 @@ body {
     display: grid;
     grid-template-columns: 1fr 380px;
     gap: 24px;
-    align-items: start;
+    align-items: stretch;
 }
 
 /* A coluna de streams ocupa a altura total disponível da página */
@@ -404,6 +404,7 @@ body {
     display: flex;
     flex-direction: column;
     gap: 24px;
+    height: 100%;
 }
 
 /* Video View Mode Selector Styling */
@@ -660,9 +661,16 @@ input:checked + .slider:before {
 }
 
 /* Telemetry Table */
+.telemetry-card.card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
 .telemetry-table-wrapper {
+    flex: 1;
     overflow-y: auto;
-    max-height: 250px;
+    min-height: 180px;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     background: rgba(10, 11, 16, 0.4);
@@ -779,7 +787,7 @@ input:checked + .slider:before {
     display: flex;
     flex-direction: row;
     gap: 32px;
-    align-items: center;
+    align-items: stretch; /* Deixa o canvas e o painel com a mesma altura */
     justify-content: flex-start;
     width: 100%;
 }
@@ -789,6 +797,10 @@ input:checked + .slider:before {
     display: flex;
     justify-content: center;
     align-items: center;
+    background: #050608;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    overflow: hidden;
 }
 
 .radar-stats-panel {
@@ -867,11 +879,10 @@ input:checked + .slider:before {
 }
 
 #radar-canvas {
-    background: #050608;
-    border-radius: 10px;
-    border: 1px solid var(--border-color);
+    background: transparent;
     max-width: 100%;
     height: auto;
+    display: block;
 }
 
 /* Responsividade do Radar */
