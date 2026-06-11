@@ -774,11 +774,95 @@ input:checked + .slider:before {
     50% { opacity: 0.8; }
 }
 
-/* Radar Container & Canvas */
-.radar-container {
+/* Radar Layout & Telemetry Panel */
+.radar-layout-container {
+    display: flex;
+    flex-direction: row;
+    gap: 24px;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+}
+
+.radar-canvas-wrapper {
+    flex-shrink: 0;
     display: flex;
     justify-content: center;
     align-items: center;
+}
+
+.radar-stats-panel {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: rgba(10, 11, 16, 0.4);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 16px 20px;
+}
+
+.panel-section-title {
+    font-family: var(--font-header);
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-left: 3px solid var(--color-primary);
+    padding-left: 8px;
+    margin-bottom: 2px;
+    margin-top: 4px;
+}
+
+.radar-stat-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    transition: var(--transition-smooth);
+}
+
+.radar-stat-item:hover {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(138, 43, 226, 0.25);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.stat-label {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.stat-value {
+    font-family: var(--font-header);
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+/* Custom text HSL classes */
+.text-cyan {
+    color: var(--color-secondary);
+    text-shadow: 0 0 8px rgba(0, 229, 255, 0.25);
+}
+
+.text-green {
+    color: var(--color-success);
+    text-shadow: 0 0 8px rgba(0, 230, 118, 0.25);
+}
+
+.text-warning {
+    color: var(--color-warning);
+    text-shadow: 0 0 8px rgba(255, 179, 0, 0.25);
+}
+
+.text-danger {
+    color: var(--color-danger);
+    text-shadow: 0 0 8px rgba(255, 23, 68, 0.25);
+    animation: flash 1.5s infinite ease-in-out;
 }
 
 #radar-canvas {
@@ -786,4 +870,18 @@ input:checked + .slider:before {
     border-radius: 10px;
     border: 1px solid var(--border-color);
 }
+
+/* Responsividade do Radar */
+@media (max-width: 768px) {
+    .radar-layout-container {
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+    }
+    
+    .radar-stats-panel {
+        width: 100%;
+    }
+}
+
 

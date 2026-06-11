@@ -64,8 +64,35 @@
                     <div class="card-header">
                         <h2>Radar Espacial 3D (Top-Down)</h2>
                     </div>
-                    <div class="radar-container">
-                        <canvas id="radar-canvas" width="330" height="300"></canvas>
+                    <div class="radar-layout-container">
+                        <div class="radar-canvas-wrapper">
+                            <canvas id="radar-canvas" width="330" height="300"></canvas>
+                        </div>
+                        <div class="radar-stats-panel">
+                            <h3 class="panel-section-title">Varredura de Alvos (Radar Scan)</h3>
+                            <div class="radar-stat-item">
+                                <span class="stat-label">Alvo Mais Próximo:</span>
+                                <span id="radar-closest-target" class="stat-value text-cyan">Nenhum</span>
+                            </div>
+                            <div class="radar-stat-item">
+                                <span class="stat-label">Distância:</span>
+                                <span id="radar-closest-dist" class="stat-value text-green">-</span>
+                            </div>
+                            <div class="radar-stat-item">
+                                <span class="stat-label">Direção (Azimute):</span>
+                                <span id="radar-closest-bearing" class="stat-value">-</span>
+                            </div>
+                            
+                            <h3 class="panel-section-title" style="margin-top: 16px;">Telemetria do Sensor</h3>
+                            <div class="radar-stat-item">
+                                <span class="stat-label">Status da Câmera:</span>
+                                <span id="radar-sensor-status" class="stat-value text-warning">Aguardando...</span>
+                            </div>
+                            <div class="radar-stat-item">
+                                <span class="stat-label">Status de Zona:</span>
+                                <span id="radar-zone-status" class="stat-value text-green">Livre</span>
+                            </div>
+                        </div>
                     </div>
                 </section>
             </div>

@@ -17,6 +17,13 @@
     const radarCanvas = document.getElementById("radar-canvas");
     const radarCtx = radarCanvas.getContext("2d");
     
+    // Elementos da Varredura e Telemetria do Radar
+    const radarClosestTarget = document.getElementById("radar-closest-target");
+    const radarClosestDist = document.getElementById("radar-closest-dist");
+    const radarClosestBearing = document.getElementById("radar-closest-bearing");
+    const radarSensorStatus = document.getElementById("radar-sensor-status");
+    const radarZoneStatus = document.getElementById("radar-zone-status");
+    
     // Pills de Status
     const statusCameraPill = document.getElementById("status-camera-pill");
     const statusCameraText = document.getElementById("status-camera-text");
@@ -89,9 +96,17 @@
         if (isRealSense) {
             statusCameraPill.className = "status-pill status-active";
             statusCameraText.textContent = "Intel RealSense D457 Ativa";
+            if (radarSensorStatus) {
+                radarSensorStatus.className = "stat-value text-green";
+                radarSensorStatus.textContent = "RealSense D457";
+            }
         } else {
             statusCameraPill.className = "status-pill status-simulated";
             statusCameraText.textContent = "Modo Simulação";
+            if (radarSensorStatus) {
+                radarSensorStatus.className = "stat-value text-warning";
+                radarSensorStatus.textContent = "Simulado (RGB)";
+            }
         }
     }
 
@@ -107,6 +122,27 @@
         statusCameraText.textContent = "Buscando Câmera...";
         trailHistory = [];
         drawRadarGrid();
+        
+        // Reset do painel de telemetria do radar
+        if (radarClosestTarget) {
+            radarClosestTarget.textContent = "Nenhum";
+            radarClosestTarget.className = "stat-value text-cyan";
+        }
+        if (radarClosestDist) {
+            radarClosestDist.textContent = "-";
+            radarClosestDist.className = "stat-value text-green";
+        }
+        if (radarClosestBearing) {
+            radarClosestBearing.textContent = "-";
+        }
+        if (radarSensorStatus) {
+            radarSensorStatus.textContent = "Desconectado";
+            radarSensorStatus.className = "stat-value text-danger";
+        }
+        if (radarZoneStatus) {
+            radarZoneStatus.textContent = "Livre";
+            radarZoneStatus.className = "stat-value text-green";
+        }
     }
 
     // --- PROCESSAMENTO DO PAYLOAD RECEBIDO ---
@@ -184,7 +220,7 @@
         radarCtx.fillRect(0, 0, w, h);
         
         // Desenhar grades semicirculares (alcance de 1 a 5 metros)
-        const pixelsPerMeter = (h - 45) / 5.0; // max 5 metros na tela
+        const pixelsPerMeter = (w / 2 - 15) / 5.0; // garante que o alcance de 5m caiba na tela
         
         radarCtx.strokeStyle = "rgba(0, 229, 255, 0.15)";
         radarCtx.lineWidth = 1;
@@ -254,7 +290,7 @@
         const h = radarCanvas.height;
         const cx = w / 2;
         const cy = h - 25;
-        const pixelsPerMeter = (h - 45) / 5.0; // 5.0m no radar para a navegação do robô
+        const pixelsPerMeter = (w / 2 - 15) / 5.0; // garante que o alcance de 5m caiba na tela
         
         // Função auxiliar para mapear cor
         const getColorHex = (c) => {
@@ -338,6 +374,67 @@
                 radarCtx.fillText(labelText, canvasX + 11, canvasY + 2);
             }
         });
+        
+        // 3. Atualizar estatísticas de varredura do radar no painel lateral
+        let closestDet = null;
+        let minDistance = Infinity;
+        
+        detections.forEach(det => {
+            if (det.distance < minDistance) {
+                minDistance = det.distance;
+                closestDet = det;
+            }
+        });
+        
+        if (closestDet) {
+            if (radarClosestTarget) {
+                radarClosestTarget.textContent = closestDet.class.toUpperCase();
+            }
+            if (radarClosestDist) {
+                radarClosestDist.textContent = `${closestDet.distance.toFixed(2)} m`;
+                // Mudar cor do valor da distância com base na proximidade
+                if (minDistance < 1.5) {
+                    radarClosestDist.className = "stat-value text-danger";
+                } else if (minDistance < 3.0) {
+                    radarClosestDist.className = "stat-value text-warning";
+                } else {
+                    radarClosestDist.className = "stat-value text-green";
+                }
+            }
+            if (radarClosestBearing) {
+                radarClosestBearing.textContent = `${closestDet.bearing.toFixed(1)}°`;
+            }
+            
+            // Status de Zona
+            if (radarZoneStatus) {
+                if (minDistance < 1.5) {
+                    radarZoneStatus.textContent = "APROXIMAÇÃO!";
+                    radarZoneStatus.className = "stat-value text-danger";
+                } else if (minDistance < 3.0) {
+                    radarZoneStatus.textContent = "Atenção";
+                    radarZoneStatus.className = "stat-value text-warning";
+                } else {
+                    radarZoneStatus.textContent = "Seguro";
+                    radarZoneStatus.className = "stat-value text-green";
+                }
+            }
+        } else {
+            // Nenhum alvo detectado
+            if (radarClosestTarget) {
+                radarClosestTarget.textContent = "Nenhum";
+            }
+            if (radarClosestDist) {
+                radarClosestDist.textContent = "-";
+                radarClosestDist.className = "stat-value text-green";
+            }
+            if (radarClosestBearing) {
+                radarClosestBearing.textContent = "-";
+            }
+            if (radarZoneStatus) {
+                radarZoneStatus.textContent = "Livre";
+                radarZoneStatus.className = "stat-value text-green";
+            }
+        }
     }
 
     // --- ENVIO DE CONFIGURAÇÃO PARA O BACKEND ---
