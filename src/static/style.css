@@ -343,8 +343,8 @@ body {
     border-radius: var(--radius-md);
     overflow: hidden;
     border: 1px solid var(--border-color);
-    /* Altura mínima generosa; cresce para preencher o espaço disponível */
-    min-height: 280px;
+    min-height: 220px;
+    max-height: 60vh;
     flex: 1;
     background-color: #050608;
     box-shadow: inset 0 0 20px rgba(0,0,0,0.8);
@@ -353,10 +353,23 @@ body {
     align-items: center;
 }
 
+/* Restrições de altura baseadas no layout dinâmico dos feeds */
+.streams-container.columns-1 .canvas-wrapper {
+    max-height: calc(100vh - 250px);
+}
+
+.streams-container.columns-2 .canvas-wrapper {
+    max-height: calc(100vh - 250px);
+}
+
+.streams-container.columns-4 .canvas-wrapper {
+    max-height: calc(50vh - 130px);
+}
+
 .video-feed {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
     transition: var(--transition-smooth);
 }
