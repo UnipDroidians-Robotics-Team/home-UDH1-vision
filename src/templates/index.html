@@ -30,79 +30,90 @@
                     <span id="status-ws-text">Desconectado</span>
                 </div>
             </div>
-        </header>
-
-        <!-- MAIN LAYOUT -->
+        </header>        <!-- MAIN LAYOUT -->
         <main class="app-main-grid">
             
-            <!-- STREAMS GRID (LEFT COLUMN) -->
-            <section class="streams-section card">
-                <div class="card-header">
-                    <h2> feeds de vídeo em tempo real</h2>
-                    <span class="fps-counter" id="fps-value">0.0 FPS</span>
-                </div>
-                <div class="streams-container">
-                    <!-- RGB COLOR STREAM -->
-                    <div class="stream-box" id="panel-rgb">
-                        <div class="stream-title">
-                            <span class="stream-icon">📷</span>
-                            <h3>Stream Colorido (RGB) + Bounding Boxes</h3>
-                            <button class="panel-toggle-btn active" data-panel="rgb" title="Desligar painel">⏻</button>
+            <!-- LEFT COLUMN CONTAINER -->
+            <div class="left-column-container">
+                <!-- STREAMS GRID (LEFT COLUMN) -->
+                <section class="streams-section card">
+                    <div class="card-header">
+                        <h2> feeds de vídeo em tempo real</h2>
+                        <span class="fps-counter" id="fps-value">0.0 FPS</span>
+                    </div>
+                    <div class="streams-container">
+                        <!-- RGB COLOR STREAM -->
+                        <div class="stream-box" id="panel-rgb">
+                            <div class="stream-title">
+                                <span class="stream-icon">📷</span>
+                                <h3>Stream Colorido (RGB) + Bounding Boxes</h3>
+                                <button class="panel-toggle-btn active" data-panel="rgb" title="Desligar painel">⏻</button>
+                            </div>
+                            <div class="canvas-wrapper">
+                                <img id="rgb-canvas" src="" alt="Stream de vídeo colorido" class="video-feed" />
+                                <div id="no-signal-rgb" class="no-signal">AGUARDANDO SINAL...</div>
+                                <div class="panel-disabled-overlay" id="overlay-rgb">PAINEL DESATIVADO</div>
+                            </div>
                         </div>
-                        <div class="canvas-wrapper">
-                            <img id="rgb-canvas" src="" alt="Stream de vídeo colorido" class="video-feed" />
-                            <div id="no-signal-rgb" class="no-signal">AGUARDANDO SINAL...</div>
-                            <div class="panel-disabled-overlay" id="overlay-rgb">PAINEL DESATIVADO</div>
+
+                        <!-- DEPTH MAP STREAM -->
+                        <div class="stream-box" id="panel-depth">
+                            <div class="stream-title">
+                                <span class="stream-icon">🌌</span>
+                                <h3>Mapa de Profundidade (Depth Map)</h3>
+                                <button class="panel-toggle-btn active" data-panel="depth" title="Desligar painel">⏻</button>
+                            </div>
+                            <div class="canvas-wrapper">
+                                <img id="depth-canvas" src="" alt="Stream do sensor de profundidade" class="video-feed" />
+                                <div id="no-signal-depth" class="no-signal">AGUARDANDO PROFUNDIDADE...</div>
+                                <div class="panel-disabled-overlay" id="overlay-depth">PAINEL DESATIVADO</div>
+                            </div>
+                        </div>
+
+                        <!-- CANNY EDGE DETECTION STREAM -->
+                        <div class="stream-box" id="panel-edge">
+                            <div class="stream-title">
+                                <span class="stream-icon">🔬</span>
+                                <h3>Detecção de Bordas (Canny)</h3>
+                                <span class="stream-badge badge-cyan">OpenCV</span>
+                                <button class="panel-toggle-btn active" data-panel="edge" title="Desligar painel">⏻</button>
+                            </div>
+                            <div class="canvas-wrapper">
+                                <img id="edge-canvas" src="" alt="Stream de detecção de bordas Canny" class="video-feed" />
+                                <div id="no-signal-edge" class="no-signal">AGUARDANDO SINAL...</div>
+                                <div class="panel-disabled-overlay" id="overlay-edge">PAINEL DESATIVADO</div>
+                            </div>
+                        </div>
+
+                        <!-- MOTION DETECTION STREAM -->
+                        <div class="stream-box" id="panel-motion">
+                            <div class="stream-title">
+                                <span class="stream-icon">🌊</span>
+                                <h3>Mapa de Movimento (Frame Diff)</h3>
+                                <span class="stream-badge badge-purple">CV</span>
+                                <button class="panel-toggle-btn active" data-panel="motion" title="Desligar painel">⏻</button>
+                            </div>
+                            <div class="canvas-wrapper">
+                                <img id="motion-canvas" src="" alt="Stream de detecção de movimento" class="video-feed" />
+                                <div id="no-signal-motion" class="no-signal">AGUARDANDO SINAL...</div>
+                                <div class="panel-disabled-overlay" id="overlay-motion">PAINEL DESATIVADO</div>
+                            </div>
                         </div>
                     </div>
+                </section>
 
-                    <!-- DEPTH MAP STREAM -->
-                    <div class="stream-box" id="panel-depth">
-                        <div class="stream-title">
-                            <span class="stream-icon">🌌</span>
-                            <h3>Mapa de Profundidade (Depth Map)</h3>
-                            <button class="panel-toggle-btn active" data-panel="depth" title="Desligar painel">⏻</button>
-                        </div>
-                        <div class="canvas-wrapper">
-                            <img id="depth-canvas" src="" alt="Stream do sensor de profundidade" class="video-feed" />
-                            <div id="no-signal-depth" class="no-signal">AGUARDANDO PROFUNDIDADE...</div>
-                            <div class="panel-disabled-overlay" id="overlay-depth">PAINEL DESATIVADO</div>
-                        </div>
+                <!-- RADAR VIEW CARD (CANTO INFERIOR ESQUERDO) -->
+                <section class="radar-card card">
+                    <div class="card-header">
+                        <h2>Radar Espacial 3D (Top-Down)</h2>
                     </div>
-
-                    <!-- CANNY EDGE DETECTION STREAM -->
-                    <div class="stream-box" id="panel-edge">
-                        <div class="stream-title">
-                            <span class="stream-icon">🔬</span>
-                            <h3>Detecção de Bordas (Canny)</h3>
-                            <span class="stream-badge badge-cyan">OpenCV</span>
-                            <button class="panel-toggle-btn active" data-panel="edge" title="Desligar painel">⏻</button>
-                        </div>
-                        <div class="canvas-wrapper">
-                            <img id="edge-canvas" src="" alt="Stream de detecção de bordas Canny" class="video-feed" />
-                            <div id="no-signal-edge" class="no-signal">AGUARDANDO SINAL...</div>
-                            <div class="panel-disabled-overlay" id="overlay-edge">PAINEL DESATIVADO</div>
-                        </div>
+                    <div class="radar-container">
+                        <canvas id="radar-canvas" width="330" height="300"></canvas>
                     </div>
+                </section>
+            </div>
 
-                    <!-- MOTION DETECTION STREAM -->
-                    <div class="stream-box" id="panel-motion">
-                        <div class="stream-title">
-                            <span class="stream-icon">🌊</span>
-                            <h3>Mapa de Movimento (Frame Diff)</h3>
-                            <span class="stream-badge badge-purple">CV</span>
-                            <button class="panel-toggle-btn active" data-panel="motion" title="Desligar painel">⏻</button>
-                        </div>
-                        <div class="canvas-wrapper">
-                            <img id="motion-canvas" src="" alt="Stream de detecção de movimento" class="video-feed" />
-                            <div id="no-signal-motion" class="no-signal">AGUARDANDO SINAL...</div>
-                            <div class="panel-disabled-overlay" id="overlay-motion">PAINEL DESATIVADO</div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- SIDEBAR CONTROLS & TELEMETRY (RIGHT COLUMN) -->
+            <!-- RIGHT COLUMN CONTAINER (SIDEBAR) -->
             <div class="sidebar-container">
                 
                 <!-- CONTROLS CARD -->
@@ -191,17 +202,7 @@
                     </div>
                 </section>
 
-                <!-- RADAR VIEW CARD -->
-                <section class="radar-card card">
-                    <div class="card-header">
-                        <h2>Radar Espacial 3D (Top-Down)</h2>
-                    </div>
-                    <div class="radar-container">
-                        <canvas id="radar-canvas" width="330" height="300"></canvas>
-                    </div>
-                </section>
-
-                <!-- LIVE TELEMETRY CARD -->
+                <!-- LIVE TELEMETRY CARD (CANTO INFERIOR DIREITO) -->
                 <section class="telemetry-card card">
                     <div class="card-header">
                         <h2>Telemetria em Tempo Real</h2>
@@ -225,7 +226,6 @@
                         </table>
                     </div>
                 </section>
-
 
             </div>
         </main>
