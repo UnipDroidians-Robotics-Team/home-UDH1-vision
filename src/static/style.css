@@ -220,31 +220,10 @@ body {
 
 /* Streams Section (Video viewports) */
 .streams-container {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    gap: 20px;
+    display: flex;
+    flex-direction: column;
     flex: 1;  /* Estica para preencher o card inteiro */
     transition: var(--transition-smooth);
-}
-
-.streams-container.columns-1 {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr;
-}
-
-.streams-container.columns-2 {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
-}
-
-.streams-container.columns-4 {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-}
-
-.hidden-panel {
-    display: none !important;
 }
 
 @media (max-width: 768px) {
@@ -427,27 +406,71 @@ body {
     gap: 24px;
 }
 
-/* Feed Visibility Control Styling */
-.feeds-visibility-options {
+/* Video View Mode Selector Styling */
+.view-mode-selector {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
     background: rgba(255, 255, 255, 0.02);
     padding: 12px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-color);
 }
 
-.feed-visibility-row {
+.radio-option {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: var(--transition-smooth);
 }
 
-.feed-label {
+.radio-option:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.radio-option input[type="radio"] {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--text-muted);
+    border-radius: 50%;
+    outline: none;
+    transition: var(--transition-smooth);
+    position: relative;
+    cursor: pointer;
+    margin: 0;
+}
+
+.radio-option input[type="radio"]:checked {
+    border-color: var(--color-secondary);
+}
+
+.radio-option input[type="radio"]:checked::after {
+    content: "";
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    background: var(--color-secondary);
+    border-radius: 50%;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.radio-label {
     font-size: 0.85rem;
     font-weight: 500;
-    color: var(--text-muted);
+    color: var(--text-main);
+    transition: var(--transition-smooth);
+}
+
+.radio-option input[type="radio"]:checked ~ .radio-label {
+    color: var(--color-secondary);
+    text-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
 }
 
 /* Form Controls & Styling */

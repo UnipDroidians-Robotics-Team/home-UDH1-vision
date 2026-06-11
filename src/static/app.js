@@ -3,14 +3,11 @@
 
 (function() {
     // Referências do DOM
-    const rgbCanvas = document.getElementById("rgb-canvas");
-    const depthCanvas = document.getElementById("depth-canvas");
-    const edgeCanvas = document.getElementById("edge-canvas");
-    const motionCanvas = document.getElementById("motion-canvas");
-    const noSignalRgb = document.getElementById("no-signal-rgb");
-    const noSignalDepth = document.getElementById("no-signal-depth");
-    const noSignalEdge = document.getElementById("no-signal-edge");
-    const noSignalMotion = document.getElementById("no-signal-motion");
+    const mainVideoCanvas = document.getElementById("main-video-canvas");
+    const noSignalMain = document.getElementById("no-signal-main");
+    const mainStreamIcon = document.getElementById("main-stream-icon");
+    const mainStreamTitleText = document.getElementById("main-stream-title-text");
+    const mainStreamBadge = document.getElementById("main-stream-badge");
     
     const fpsValue = document.getElementById("fps-value");
     const telemetryCount = document.getElementById("telemetry-count");
@@ -33,45 +30,12 @@
     const thresholdRange = document.getElementById("threshold-range");
     const thresholdDisplay = document.getElementById("threshold-val-display");
     
-    // Toggles de visualização de feeds
-    const toggleDepthView = document.getElementById("toggle-depth-view");
-    const toggleEdgeView = document.getElementById("toggle-edge-view");
-    const toggleMotionView = document.getElementById("toggle-motion-view");
-    
-    const panelDepth = document.getElementById("panel-depth");
-    const panelEdge = document.getElementById("panel-edge");
-    const panelMotion = document.getElementById("panel-motion");
-    const streamsContainer = document.querySelector(".streams-container");
-    
-
     let socket = null;
     let reconnectInterval = 2000;
     let trailHistory = [];
     const MAX_TRAILS = 8;
 
-    // Estado de cada painel (true = ativo, false = desativado)
-    const panelState = { rgb: true, depth: true, edge: true, motion: true };
-
-    // Configura os botões de toggle de cada painel
-    document.querySelectorAll(".panel-toggle-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-            const panel = btn.dataset.panel;
-            panelState[panel] = !panelState[panel];
-            const box = document.getElementById(`panel-${panel}`);
-
-            if (panelState[panel]) {
-                // Reativar
-                box.classList.remove("disabled");
-                btn.classList.add("active");
-                btn.title = "Desligar painel";
-            } else {
-                // Desativar
-                box.classList.add("disabled");
-                btn.classList.remove("active");
-                btn.title = "Ligar painel";
-            }
-        });
-    });
+    let currentViewMode = "rgb";
 
     // Desenhar a grade inicial do Radar
     drawRadarGrid();
@@ -132,15 +96,9 @@
     }
 
     function resetFeeds() {
-        // Limpar imagens e re-exibir placeholders de sinal
-        rgbCanvas.src = "";
-        depthCanvas.src = "";
-        edgeCanvas.src = "";
-        motionCanvas.src = "";
-        noSignalRgb.style.display = "block";
-        noSignalDepth.style.display = "block";
-        noSignalEdge.style.display = "block";
-        noSignalMotion.style.display = "block";
+        // Limpar imagem e re-exibir placeholder de sinal
+        mainVideoCanvas.src = "";
+        noSignalMain.style.display = "block";
         fpsValue.textContent = "0.0 FPS";
         telemetryCount.textContent = "0 Detectados";
         tableBody.innerHTML = `<tr><td colspan="3" class="table-empty">Sem conexão com o servidor</td></tr>`;
@@ -159,22 +117,21 @@
         // 2. Atualiza status da câmera (RealSense física vs Simulada)
         updateCameraStatus(data.is_realsense);
         
-        // 3. Renderiza frames de vídeo (apenas se o painel estiver ativo)
-        if (panelState.rgb && data.color_frame) {
-            rgbCanvas.src = data.color_frame;
-            noSignalRgb.style.display = "none";
+        // 3. Renderiza o frame correspondente ao modo de visualização atual
+        let frameSrc = null;
+        if (currentViewMode === "rgb") {
+            frameSrc = data.color_frame;
+        } else if (currentViewMode === "depth") {
+            frameSrc = data.depth_frame;
+        } else if (currentViewMode === "edge") {
+            frameSrc = data.edge_frame;
+        } else if (currentViewMode === "motion") {
+            frameSrc = data.motion_frame;
         }
-        if (panelState.depth && data.depth_frame) {
-            depthCanvas.src = data.depth_frame;
-            noSignalDepth.style.display = "none";
-        }
-        if (panelState.edge && data.edge_frame) {
-            edgeCanvas.src = data.edge_frame;
-            noSignalEdge.style.display = "none";
-        }
-        if (panelState.motion && data.motion_frame) {
-            motionCanvas.src = data.motion_frame;
-            noSignalMotion.style.display = "none";
+
+        if (frameSrc) {
+            mainVideoCanvas.src = frameSrc;
+            noSignalMain.style.display = "none";
         }
         
         // 4. Renderiza tabela e plota os pontos 3D no Canvas do Radar
@@ -400,28 +357,32 @@
 
 
 
-    // --- LÓGICA DE DISSOCIAÇÃO DE LAYOUT DE STREAMS ---
-    function updateStreamsLayout() {
-        const showDepth = toggleDepthView.checked;
-        const showEdge = toggleEdgeView.checked;
-        const showMotion = toggleMotionView.checked;
+    // --- LÓGICA DE SELEÇÃO DE MODO DE FEED ---
+    function updateFeedViewMode() {
+        const selectedMode = document.querySelector('input[name="video-view-mode"]:checked').value;
+        currentViewMode = selectedMode;
 
-        panelDepth.classList.toggle("hidden-panel", !showDepth);
-        panelEdge.classList.toggle("hidden-panel", !showEdge);
-        panelMotion.classList.toggle("hidden-panel", !showMotion);
-
-        let visibleCount = 1; // RGB sempre visível
-        if (showDepth) visibleCount++;
-        if (showEdge) visibleCount++;
-        if (showMotion) visibleCount++;
-
-        streamsContainer.classList.remove("columns-1", "columns-2", "columns-4");
-        if (visibleCount === 1) {
-            streamsContainer.classList.add("columns-1");
-        } else if (visibleCount === 2) {
-            streamsContainer.classList.add("columns-2");
-        } else {
-            streamsContainer.classList.add("columns-4");
+        // Atualiza títulos e badges dinamicamente no painel do vídeo
+        if (selectedMode === "rgb") {
+            mainStreamIcon.textContent = "📷";
+            mainStreamTitleText.textContent = "Stream Colorido (RGB) + Bounding Boxes";
+            mainStreamBadge.style.display = "none";
+        } else if (selectedMode === "depth") {
+            mainStreamIcon.textContent = "🌌";
+            mainStreamTitleText.textContent = "Mapa de Profundidade (Depth Map)";
+            mainStreamBadge.style.display = "none";
+        } else if (selectedMode === "edge") {
+            mainStreamIcon.textContent = "🔬";
+            mainStreamTitleText.textContent = "Detecção de Bordas (Canny)";
+            mainStreamBadge.style.display = "inline-block";
+            mainStreamBadge.textContent = "OpenCV";
+            mainStreamBadge.className = "stream-badge badge-cyan";
+        } else if (selectedMode === "motion") {
+            mainStreamIcon.textContent = "🌊";
+            mainStreamTitleText.textContent = "Mapa de Movimento (Frame Diff)";
+            mainStreamBadge.style.display = "inline-block";
+            mainStreamBadge.textContent = "CV";
+            mainStreamBadge.className = "stream-badge badge-purple";
         }
     }
 
@@ -436,12 +397,12 @@
     
     thresholdRange.addEventListener("change", sendSettings);
 
-    toggleDepthView.addEventListener("change", updateStreamsLayout);
-    toggleEdgeView.addEventListener("change", updateStreamsLayout);
-    toggleMotionView.addEventListener("change", updateStreamsLayout);
+    document.querySelectorAll('input[name="video-view-mode"]').forEach(radio => {
+        radio.addEventListener("change", updateFeedViewMode);
+    });
 
     // Inicialização automática e layout inicial
-    updateStreamsLayout();
+    updateFeedViewMode();
     connectWebSocket();
 
 })();

@@ -30,7 +30,9 @@
                     <span id="status-ws-text">Desconectado</span>
                 </div>
             </div>
-        </header>        <!-- MAIN LAYOUT -->
+        </header>
+
+        <!-- MAIN LAYOUT -->
         <main class="app-main-grid">
             
             <!-- LEFT COLUMN CONTAINER -->
@@ -38,65 +40,20 @@
                 <!-- STREAMS GRID (LEFT COLUMN) -->
                 <section class="streams-section card">
                     <div class="card-header">
-                        <h2> feeds de vídeo em tempo real</h2>
+                        <h2> feed de vídeo em tempo real</h2>
                         <span class="fps-counter" id="fps-value">0.0 FPS</span>
                     </div>
                     <div class="streams-container">
-                        <!-- RGB COLOR STREAM -->
-                        <div class="stream-box" id="panel-rgb">
+                        <!-- SINGLE MAIN STREAM BOX -->
+                        <div class="stream-box" id="main-stream-box">
                             <div class="stream-title">
-                                <span class="stream-icon">📷</span>
-                                <h3>Stream Colorido (RGB) + Bounding Boxes</h3>
-                                <button class="panel-toggle-btn active" data-panel="rgb" title="Desligar painel">⏻</button>
+                                <span class="stream-icon" id="main-stream-icon">📷</span>
+                                <h3 id="main-stream-title-text">Stream Colorido (RGB) + Bounding Boxes</h3>
+                                <span class="stream-badge badge-cyan" id="main-stream-badge" style="display: none;">OpenCV</span>
                             </div>
                             <div class="canvas-wrapper">
-                                <img id="rgb-canvas" src="" alt="Stream de vídeo colorido" class="video-feed" />
-                                <div id="no-signal-rgb" class="no-signal">AGUARDANDO SINAL...</div>
-                                <div class="panel-disabled-overlay" id="overlay-rgb">PAINEL DESATIVADO</div>
-                            </div>
-                        </div>
-
-                        <!-- DEPTH MAP STREAM -->
-                        <div class="stream-box" id="panel-depth">
-                            <div class="stream-title">
-                                <span class="stream-icon">🌌</span>
-                                <h3>Mapa de Profundidade (Depth Map)</h3>
-                                <button class="panel-toggle-btn active" data-panel="depth" title="Desligar painel">⏻</button>
-                            </div>
-                            <div class="canvas-wrapper">
-                                <img id="depth-canvas" src="" alt="Stream do sensor de profundidade" class="video-feed" />
-                                <div id="no-signal-depth" class="no-signal">AGUARDANDO PROFUNDIDADE...</div>
-                                <div class="panel-disabled-overlay" id="overlay-depth">PAINEL DESATIVADO</div>
-                            </div>
-                        </div>
-
-                        <!-- CANNY EDGE DETECTION STREAM -->
-                        <div class="stream-box" id="panel-edge">
-                            <div class="stream-title">
-                                <span class="stream-icon">🔬</span>
-                                <h3>Detecção de Bordas (Canny)</h3>
-                                <span class="stream-badge badge-cyan">OpenCV</span>
-                                <button class="panel-toggle-btn active" data-panel="edge" title="Desligar painel">⏻</button>
-                            </div>
-                            <div class="canvas-wrapper">
-                                <img id="edge-canvas" src="" alt="Stream de detecção de bordas Canny" class="video-feed" />
-                                <div id="no-signal-edge" class="no-signal">AGUARDANDO SINAL...</div>
-                                <div class="panel-disabled-overlay" id="overlay-edge">PAINEL DESATIVADO</div>
-                            </div>
-                        </div>
-
-                        <!-- MOTION DETECTION STREAM -->
-                        <div class="stream-box" id="panel-motion">
-                            <div class="stream-title">
-                                <span class="stream-icon">🌊</span>
-                                <h3>Mapa de Movimento (Frame Diff)</h3>
-                                <span class="stream-badge badge-purple">CV</span>
-                                <button class="panel-toggle-btn active" data-panel="motion" title="Desligar painel">⏻</button>
-                            </div>
-                            <div class="canvas-wrapper">
-                                <img id="motion-canvas" src="" alt="Stream de detecção de movimento" class="video-feed" />
-                                <div id="no-signal-motion" class="no-signal">AGUARDANDO SINAL...</div>
-                                <div class="panel-disabled-overlay" id="overlay-motion">PAINEL DESATIVADO</div>
+                                <img id="main-video-canvas" src="" alt="Feed de vídeo principal" class="video-feed" />
+                                <div id="no-signal-main" class="no-signal">AGUARDANDO SINAL...</div>
                             </div>
                         </div>
                     </div>
@@ -169,34 +126,30 @@
                             <input type="range" id="threshold-range" min="15" max="95" value="45" class="range-slider">
                         </div>
 
-                        <!-- FEED VISUALIZATION OPTIONS -->
+                        <!-- FEED VIEW MODE SELECTOR -->
                         <div class="control-group">
-                            <label class="control-label">Visualização de Telas Auxiliares</label>
-                            <div class="feeds-visibility-options">
-                                <!-- DEPTH MAP SWITCH -->
-                                <div class="feed-visibility-row">
-                                    <span class="feed-label">Mapa de Profundidade (Depth)</span>
-                                    <label class="switch" for="toggle-depth-view">
-                                        <input type="checkbox" id="toggle-depth-view" aria-label="Exibir Mapa de Profundidade">
-                                        <span class="slider round"></span>
-                                    </label>
-                                </div>
-                                <!-- CANNY SWITCH -->
-                                <div class="feed-visibility-row">
-                                    <span class="feed-label">Detecção de Bordas (Canny)</span>
-                                    <label class="switch" for="toggle-edge-view">
-                                        <input type="checkbox" id="toggle-edge-view" aria-label="Exibir Detecção de Bordas">
-                                        <span class="slider round"></span>
-                                    </label>
-                                </div>
-                                <!-- MOTION SWITCH -->
-                                <div class="feed-visibility-row">
-                                    <span class="feed-label">Mapa de Movimento</span>
-                                    <label class="switch" for="toggle-motion-view">
-                                        <input type="checkbox" id="toggle-motion-view" aria-label="Exibir Mapa de Movimento">
-                                        <span class="slider round"></span>
-                                    </label>
-                                </div>
+                            <label class="control-label">Modo de Visualização do Vídeo</label>
+                            <div class="view-mode-selector">
+                                <!-- RGB MODE -->
+                                <label class="radio-option">
+                                    <input type="radio" name="video-view-mode" value="rgb" checked>
+                                    <span class="radio-label">📷 Stream Colorido (RGB)</span>
+                                </label>
+                                <!-- DEPTH MODE -->
+                                <label class="radio-option">
+                                    <input type="radio" name="video-view-mode" value="depth">
+                                    <span class="radio-label">🌌 Mapa de Profundidade</span>
+                                </label>
+                                <!-- CANNY MODE -->
+                                <label class="radio-option">
+                                    <input type="radio" name="video-view-mode" value="edge">
+                                    <span class="radio-label">🔬 Detecção de Bordas (Canny)</span>
+                                </label>
+                                <!-- MOTION MODE -->
+                                <label class="radio-option">
+                                    <input type="radio" name="video-view-mode" value="motion">
+                                    <span class="radio-label">🌊 Mapa de Movimento</span>
+                                </label>
                             </div>
                         </div>
                     </div>
