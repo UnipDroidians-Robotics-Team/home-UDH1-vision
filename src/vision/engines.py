@@ -55,6 +55,10 @@ class ColorAnalyzer:
             
         crop = frame[cy1:cy2, cx1:cx2]
         
+        # Proteção contra recorte vazio
+        if crop is None or crop.size == 0:
+            return "Indefinida"
+            
         # Converter para HSV
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
         
@@ -254,8 +258,8 @@ class YoloEngine(PerceptionEngine):
                 fx, fy, img_cx, img_cy = source.get_intrinsics()
                 
                 z_spatial = distance
-                x_spatial = (cx - img_cx) * z_spatial / fx
-                y_spatial = (img_cy - cy) * z_spatial / fy  # Inverter Y para que cima seja positivo
+                x_spatial = (cx - img_cx) * z_spatial / fx if fx != 0 else 0.0
+                y_spatial = (img_cy - cy) * z_spatial / fy if fy != 0 else 0.0  # Inverter Y para que cima seja positivo
                 
                 # Calcular bearing (azimute lateral em graus)
                 # bearing positivo = direita, negativo = esquerda

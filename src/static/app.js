@@ -44,8 +44,13 @@
 
     let currentViewMode = "rgb";
 
-    // Desenhar a grade inicial do Radar
-    drawRadarGrid();
+    // Estado da animação contínua do radar (165Hz)
+    let latestDetections = [];
+    let sweepAngle = Math.PI; // Inicia na horizontal esquerda (180 graus)
+    const sweepSpeed = 0.012; // Velocidade angular por frame
+    
+    // Inicia loop de renderização sincronizado com a taxa de atualização da tela
+    requestAnimationFrame(animateRadar);
 
     // --- CONEXÃO WEBSOCKET ---
     function connectWebSocket() {
@@ -121,7 +126,7 @@
         statusCameraPill.className = "status-pill status-inactive";
         statusCameraText.textContent = "Buscando Câmera...";
         trailHistory = [];
-        drawRadarGrid();
+        latestDetections = [];
         
         // Reset do painel de telemetria do radar
         if (radarClosestTarget) {
@@ -170,9 +175,20 @@
             noSignalMain.style.display = "none";
         }
         
-        // 4. Renderiza tabela e plota os pontos 3D no Canvas do Radar
+        // 4. Renderiza a tabela de telemetria
         renderTelemetryTable(data.detections);
-        drawRadarDetections(data.detections);
+        
+        // 5. Atualiza dados e histórico de rastros em segundo plano (desenhados via rAF)
+        trailHistory.unshift(data.detections.map(d => ({
+            x_spatial: d.x_spatial,
+            z_spatial: d.z_spatial,
+            color: d.color,
+            class: d.class
+        })));
+        if (trailHistory.length > MAX_TRAILS) {
+            trailHistory.pop();
+        }
+        latestDetections = data.detections;
     }
 
     function renderTelemetryTable(detections) {
@@ -208,7 +224,7 @@
         tableBody.innerHTML = html;
     }
 
-    // --- LÓGICA DE RENDERIZAÇÃO DO RADAR ESPACIAL ---
+    // --- LÓGICA DE RENDERIZAÇÃO DO RADAR ESPACIAL (Otimização 165Hz) ---
     function drawRadarGrid() {
         const w = radarCanvas.width;
         const h = radarCanvas.height;
@@ -254,8 +270,135 @@
             radarCtx.font = "8px Inter, sans-serif";
             radarCtx.fillText(`${ang}°`, x - 10, y < cy ? y - 5 : y + 10);
         });
+    }
+
+    function drawRadarSweep(cx, cy, radius) {
+        // Rastro de luz gradiente (desenhando fatias finas para trás)
+        const slices = 25;
+        for (let i = 0; i < slices; i++) {
+            const alpha = (1.0 - (i / slices)) * 0.12;
+            const angle = sweepAngle - (i * 0.015);
+            
+            // Clipa visualmente no semicírculo superior
+            if (angle >= Math.PI && angle <= 2 * Math.PI) {
+                const targetX = cx + Math.cos(angle) * radius;
+                const targetY = cy + Math.sin(angle) * radius;
+                
+                radarCtx.strokeStyle = `rgba(0, 229, 255, ${alpha})`;
+                radarCtx.lineWidth = 2;
+                radarCtx.beginPath();
+                radarCtx.moveTo(cx, cy);
+                radarCtx.lineTo(targetX, targetY);
+                radarCtx.stroke();
+            }
+        }
+
+        // Feixe principal ciano brilhante
+        const beamX = cx + Math.cos(sweepAngle) * radius;
+        const beamY = cy + Math.sin(sweepAngle) * radius;
         
-        // Marcador central do Robô
+        radarCtx.strokeStyle = "rgba(0, 229, 255, 0.75)";
+        radarCtx.shadowBlur = 6;
+        radarCtx.shadowColor = "#00e5ff";
+        radarCtx.lineWidth = 1.8;
+        radarCtx.beginPath();
+        radarCtx.moveTo(cx, cy);
+        radarCtx.lineTo(beamX, beamY);
+        radarCtx.stroke();
+        
+        // Limpar sombra
+        radarCtx.shadowBlur = 0;
+    }
+
+    function drawRadar() {
+        drawRadarGrid();
+        
+        const w = radarCanvas.width;
+        const h = radarCanvas.height;
+        const cx = w / 2;
+        const cy = h - 25;
+        const radius = w / 2 - 15;
+        const pixelsPerMeter = radius / 5.0;
+        
+        // 1. Desenhar a Varredura Rotativa
+        drawRadarSweep(cx, cy, radius);
+        
+        const getColorHex = (c) => {
+            if (c === "Verde") return "#00e676";
+            if (c === "Azul") return "#00e5ff";
+            if (c === "Amarelo" || c === "Laranja") return "#ffb300";
+            if (c === "Vermelho") return "#ff1744";
+            return "#b388ff";
+        };
+
+        // 2. Desenhar RASTROS HISTÓRICOS (opacidade decrescente)
+        for (let i = trailHistory.length - 1; i > 0; i--) {
+            const pastDetections = trailHistory[i];
+            const opacity = ((MAX_TRAILS - i) / MAX_TRAILS) * 0.35;
+            const ptRadius = 3.5 - (i * 0.2);
+            
+            pastDetections.forEach(det => {
+                const canvasX = cx + (det.x_spatial * pixelsPerMeter);
+                const canvasY = cy - (det.z_spatial * pixelsPerMeter);
+                
+                if (canvasY >= 0 && canvasX >= 0 && canvasX <= w && ptRadius > 0.5) {
+                    radarCtx.shadowBlur = 4;
+                    radarCtx.fillStyle = getColorHex(det.color);
+                    radarCtx.shadowColor = getColorHex(det.color);
+                    radarCtx.globalAlpha = opacity;
+                    
+                    radarCtx.beginPath();
+                    radarCtx.arc(canvasX, canvasY, ptRadius, 0, 2 * Math.PI);
+                    radarCtx.fill();
+                }
+            });
+        }
+        
+        radarCtx.globalAlpha = 1.0;
+        radarCtx.shadowBlur = 0;
+
+        // 3. Desenhar DETECÇÕES ATUAIS
+        latestDetections.forEach(det => {
+            const x = det.x_spatial;
+            const z = det.z_spatial;
+            const className = det.class;
+            
+            const canvasX = cx + (x * pixelsPerMeter);
+            const canvasY = cy - (z * pixelsPerMeter);
+            
+            if (canvasY >= 0 && canvasX >= 0 && canvasX <= w) {
+                const hexColor = getColorHex(det.color);
+                
+                radarCtx.shadowBlur = 10;
+                radarCtx.fillStyle = hexColor;
+                radarCtx.shadowColor = hexColor;
+                
+                radarCtx.beginPath();
+                radarCtx.arc(canvasX, canvasY, 6, 0, 2 * Math.PI);
+                radarCtx.fill();
+                
+                radarCtx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+                radarCtx.lineWidth = 1;
+                radarCtx.stroke();
+                
+                radarCtx.shadowBlur = 0;
+                
+                // Texto do rótulo
+                const labelText = className.toUpperCase();
+                radarCtx.font = "bold 9px Inter, sans-serif";
+                const labelWidth = radarCtx.measureText(labelText).width;
+                
+                radarCtx.fillStyle = "rgba(5, 6, 8, 0.8)";
+                radarCtx.fillRect(canvasX + 8, canvasY - 7, labelWidth + 6, 12);
+                radarCtx.strokeStyle = "rgba(0, 229, 255, 0.25)";
+                radarCtx.strokeRect(canvasX + 8, canvasY - 7, labelWidth + 6, 12);
+                
+                radarCtx.fillStyle = "#ffffff";
+                radarCtx.fillText(labelText, canvasX + 11, canvasY + 2);
+            }
+        });
+
+        // 4. Desenhar Marcador central do Robô (Sempre por cima de tudo)
         radarCtx.fillStyle = "#8a2be2"; // Roxo do design
         radarCtx.beginPath();
         radarCtx.arc(cx, cy, 6, 0, 2 * Math.PI);
@@ -268,118 +411,16 @@
         radarCtx.fillStyle = "#fff";
         radarCtx.font = "bold 9px Outfit, sans-serif";
         radarCtx.fillText("ROBÔ", cx - 14, cy + 16);
+
+        // 5. Atualizar painel de estatísticas no HTML
+        updateRadarStats();
     }
 
-    function drawRadarDetections(detections) {
-        // Adiciona a detecção atual ao histórico de rastros
-        trailHistory.unshift(detections.map(d => ({
-            x_spatial: d.x_spatial,
-            z_spatial: d.z_spatial,
-            color: d.color,
-            class: d.class
-        })));
-        
-        // Limita o tamanho do histórico
-        if (trailHistory.length > MAX_TRAILS) {
-            trailHistory.pop();
-        }
-
-        drawRadarGrid();
-        
-        const w = radarCanvas.width;
-        const h = radarCanvas.height;
-        const cx = w / 2;
-        const cy = h - 25;
-        const pixelsPerMeter = (w / 2 - 15) / 5.0; // garante que o alcance de 5m caiba na tela
-        
-        // Função auxiliar para mapear cor
-        const getColorHex = (c) => {
-            if (c === "Verde") return "#00e676";
-            if (c === "Azul") return "#00e5ff";
-            if (c === "Amarelo" || c === "Laranja") return "#ffb300";
-            if (c === "Vermelho") return "#ff1744";
-            return "#b388ff";
-        };
-
-        // 1. Desenhar RASTROS (do mais antigo para o mais recente, com opacidade decrescente)
-        for (let i = trailHistory.length - 1; i > 0; i--) {
-            const pastDetections = trailHistory[i];
-            const opacity = ((MAX_TRAILS - i) / MAX_TRAILS) * 0.35; // Opacidade gradual
-            const radius = 3.5 - (i * 0.2); // Reduz o tamanho das bolinhas do rastro
-            
-            pastDetections.forEach(det => {
-                const canvasX = cx + (det.x_spatial * pixelsPerMeter);
-                const canvasY = cy - (det.z_spatial * pixelsPerMeter);
-                
-                if (canvasY >= 0 && canvasX >= 0 && canvasX <= w && radius > 0.5) {
-                    radarCtx.shadowBlur = 4;
-                    radarCtx.fillStyle = getColorHex(det.color);
-                    radarCtx.shadowColor = getColorHex(det.color);
-                    
-                    radarCtx.globalAlpha = opacity;
-                    
-                    radarCtx.beginPath();
-                    radarCtx.arc(canvasX, canvasY, radius, 0, 2 * Math.PI);
-                    radarCtx.fill();
-                }
-            });
-        }
-        
-        // Restaurar opacidade padrão e limpar blur de sombra
-        radarCtx.globalAlpha = 1.0;
-        radarCtx.shadowBlur = 0;
-
-        // 2. Desenhar DETECÇÕES ATUAIS (em cima dos rastros, com destaque completo)
-        detections.forEach(det => {
-            const x = det.x_spatial;
-            const z = det.z_spatial;
-            const className = det.class;
-            
-            const canvasX = cx + (x * pixelsPerMeter);
-            const canvasY = cy - (z * pixelsPerMeter);
-            
-            if (canvasY >= 0 && canvasX >= 0 && canvasX <= w) {
-                const hexColor = getColorHex(det.color);
-                
-                // Brilho neon forte
-                radarCtx.shadowBlur = 10;
-                radarCtx.fillStyle = hexColor;
-                radarCtx.shadowColor = hexColor;
-                
-                // Desenhar ponto central principal
-                radarCtx.beginPath();
-                radarCtx.arc(canvasX, canvasY, 6, 0, 2 * Math.PI);
-                radarCtx.fill();
-                
-                // Desenhar anel externo branco de alto contraste
-                radarCtx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-                radarCtx.lineWidth = 1;
-                radarCtx.stroke();
-                
-                // Limpar sombra para garantir nitidez ao texto
-                radarCtx.shadowBlur = 0;
-                
-                // Fundo escuro atrás do texto para máxima legibilidade
-                const labelText = className.toUpperCase();
-                radarCtx.font = "bold 9px Inter, sans-serif";
-                const labelWidth = radarCtx.measureText(labelText).width;
-                
-                radarCtx.fillStyle = "rgba(5, 6, 8, 0.8)";
-                radarCtx.fillRect(canvasX + 8, canvasY - 7, labelWidth + 6, 12);
-                radarCtx.strokeStyle = "rgba(0, 229, 255, 0.25)";
-                radarCtx.strokeRect(canvasX + 8, canvasY - 7, labelWidth + 6, 12);
-                
-                // Texto do rótulo
-                radarCtx.fillStyle = "#ffffff";
-                radarCtx.fillText(labelText, canvasX + 11, canvasY + 2);
-            }
-        });
-        
-        // 3. Atualizar estatísticas de varredura do radar no painel lateral
+    function updateRadarStats() {
         let closestDet = null;
         let minDistance = Infinity;
         
-        detections.forEach(det => {
+        latestDetections.forEach(det => {
             if (det.distance < minDistance) {
                 minDistance = det.distance;
                 closestDet = det;
@@ -392,7 +433,6 @@
             }
             if (radarClosestDist) {
                 radarClosestDist.textContent = `${closestDet.distance.toFixed(2)} m`;
-                // Mudar cor do valor da distância com base na proximidade
                 if (minDistance < 1.5) {
                     radarClosestDist.className = "stat-value text-danger";
                 } else if (minDistance < 3.0) {
@@ -404,8 +444,6 @@
             if (radarClosestBearing) {
                 radarClosestBearing.textContent = `${closestDet.bearing.toFixed(1)}°`;
             }
-            
-            // Status de Zona
             if (radarZoneStatus) {
                 if (minDistance < 1.5) {
                     radarZoneStatus.textContent = "APROXIMAÇÃO!";
@@ -419,7 +457,6 @@
                 }
             }
         } else {
-            // Nenhum alvo detectado
             if (radarClosestTarget) {
                 radarClosestTarget.textContent = "Nenhum";
             }
@@ -435,6 +472,20 @@
                 radarZoneStatus.className = "stat-value text-green";
             }
         }
+    }
+
+    function animateRadar() {
+        // Rotaciona o feixe (velocidade ajustada)
+        // No arco da tela (semicírculo superior), vai de Math.PI a 2 * Math.PI
+        sweepAngle += sweepSpeed;
+        if (sweepAngle > 2 * Math.PI) {
+            sweepAngle = Math.PI;
+        }
+        
+        // Redesenha o radar com os dados mais recentes
+        drawRadar();
+        
+        requestAnimationFrame(animateRadar);
     }
 
     // --- ENVIO DE CONFIGURAÇÃO PARA O BACKEND ---

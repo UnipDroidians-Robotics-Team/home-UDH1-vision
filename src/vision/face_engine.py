@@ -185,8 +185,8 @@ class FaceRecognitionEngine(PerceptionEngine):
                     # Coordenadas espaciais 3D
                     fx, fy, img_cx, img_cy = source.get_intrinsics()
                     z_spatial = distance
-                    x_spatial = (cx - img_cx) * z_spatial / fx
-                    y_spatial = (img_cy - cy) * z_spatial / fy
+                    x_spatial = (cx - img_cx) * z_spatial / fx if fx != 0 else 0.0
+                    y_spatial = (img_cy - cy) * z_spatial / fy if fy != 0 else 0.0
                     
                     if z_spatial > 0:
                         bearing = float(np.arctan2(x_spatial, z_spatial) * (180.0 / np.pi))
