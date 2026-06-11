@@ -30,9 +30,11 @@ Módulo de Visão Computacional Standalone de alta fidelidade desenvolvido para 
 Computer_Vision_Unip_Droidians/
 ├── .planning/             # Planos de desenvolvimento e metas GSD
 ├── docs/                  # Manuais técnicos, práticos e de execução
+├── scripts/               # Scripts de validação e ferramentas auxiliares
+│   ├── test_env.py        # Validador de integridade das bibliotecas
+│   └── train_custom.py    # Script de treinamento da rede personalizada
 ├── src/
 │   ├── main.py            # Servidor HTTP/WebSocket FastAPI
-│   ├── test_env.py        # Validador de integridade das bibliotecas
 │   ├── templates/         # Interface visual (HTML)
 │   ├── static/            # Estilos, scripts JS e banco co-facial
 │   └── vision/            # Core de visão (SOLID interfaces e motores)

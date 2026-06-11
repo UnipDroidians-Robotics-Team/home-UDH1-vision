@@ -184,7 +184,7 @@ def shutdown(signum=None, frame=None) -> None:
 
 def check_dependencies() -> bool:
     print("[INIT] Verificando dependencias antes de iniciar o servidor...")
-    env_script = os.path.join("src", "test_env.py")
+    env_script = os.path.join("scripts", "test_env.py")
     if not os.path.exists(env_script):
         print(f"[ERRO] Script validador nao encontrado em: {env_script}")
         return False

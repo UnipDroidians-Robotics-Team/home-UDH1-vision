@@ -59,7 +59,7 @@ Temos um script interativo no projeto que automatiza todo o download do dataset 
    ```
 3. Execute o script de treinamento:
    ```bash
-   python src/train_custom.py
+   python scripts/train_custom.py
    ```
 4. O script solicitará suas informações em tempo de execução:
    - Digite sua **Private API Key**.
@@ -73,7 +73,7 @@ O script irá:
 - Iniciar o treino usando a rede pré-treinada leve do YOLOv8 Nano (`yolov8n.pt`).
 - Exportar e **copiar automaticamente** o melhor modelo gerado (`best.pt`) para o diretório `models/` do projeto.
 
-> 💡 **Dica de Performance**: Caso você possua uma placa de vídeo dedicada da NVIDIA com CUDA instalado, você pode editar a linha 134 do arquivo `src/train_custom.py` alterando `device="cpu"` para `device=0` para acelerar o treinamento em até 10x!
+> 💡 **Dica de Performance**: Caso você possua uma placa de vídeo dedicada da NVIDIA com CUDA instalado, você pode editar a linha 128 do arquivo `scripts/train_custom.py` alterando `device="cpu"` para `device=0` para acelerar o treinamento em até 10x!
 
 ---
 

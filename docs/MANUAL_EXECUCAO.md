@@ -58,7 +58,7 @@ pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 py
 Após concluir a instalação de todas as dependências, execute o script validador automático para conferir se todos os módulos estão carregando corretamente e se o SDK da RealSense foi detectado:
 
 ```powershell
-python src/test_env.py
+python scripts/test_env.py
 ```
 
 ### Exemplo de Retorno de Sucesso
@@ -106,10 +106,12 @@ Computer_Vision_Unip_Droidians/
 │   ├── MANUAL_PRATICO.md
 │   ├── MANUAL_TECNICO.md
 │   └── MANUAL_EXECUCAO.md
+├── scripts/
+│   ├── test_env.py            # Validador de dependências
+│   └── train_custom.py        # Script de treinamento YOLO personalizado
 ├── requirements.txt
 ├── src/
 │   ├── main.py                # Servidor FastAPI e WebSocket
-│   ├── test_env.py            # Validador de dependências
 │   ├── static/
 │   │   ├── style.css          # Design Glassmorphism
 │   │   ├── app.js             # WebSocket e Canvas Radar
@@ -123,5 +125,6 @@ Computer_Vision_Unip_Droidians/
 │       ├── realsense_source.py# Driver alinhado da RealSense D457
 │       ├── fallback_source.py # Simulador / Fallback USB webcam
 │       ├── engines.py         # YOLO, HSV e Estimador
-│       └── face_engine.py     # Reconhecimento facial facenet
+│       ├── face_engine.py     # Reconhecimento facial facenet
+│       └── ros2_node.py       # Nó standalone do ROS 2 Humble
 ```
