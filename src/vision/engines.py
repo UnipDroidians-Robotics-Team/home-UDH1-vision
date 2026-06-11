@@ -168,6 +168,19 @@ class YoloEngine(PerceptionEngine):
     """
     
     def __init__(self, model_path: str = "yolov8n.pt", threshold: float = 0.45):
+        # Se estiver usando o padrão, tenta carregar o modelo personalizado primeiro
+        if model_path == "yolov8n.pt":
+            candidates = [
+                os.path.join("models", "best.pt"),
+                os.path.join("models", "custom_yolo.pt"),
+                "custom_yolo.pt"
+            ]
+            for candidate in candidates:
+                if os.path.exists(candidate):
+                    model_path = candidate
+                    print(f"[YOLO] Modelo personalizado detectado e priorizado: '{model_path}'")
+                    break
+
         self.model_path = model_path
         self.threshold = threshold
         self.model = None
