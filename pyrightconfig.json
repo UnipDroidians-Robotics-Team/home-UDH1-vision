@@ -1,0 +1,16 @@
+{
+  "include": ["src", "start_test.py"],
+  "extraPaths": ["src"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonVersion": "3.11",
+  "pythonPath": "C:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/.venv/Scripts/python.exe",
+  "typeCheckingMode": "basic",
+  "reportMissingModuleSource": "none",
+  "reportMissingImports": "none",
+  "ignore": [
+    ".venv",
+    "__pycache__",
+    "C:/_pyrefly_virtual_"
+  ]
+}

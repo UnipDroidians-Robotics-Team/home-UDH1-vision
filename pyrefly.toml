@@ -1,0 +1,14 @@
+# pyrefly.toml — Droidians CV Dashboard
+# Documentacao: https://pyrefly.org/en/stable/configuration/
+
+# Python do ambiente virtual (nao o Windows Store Python)
+python-interpreter-path = "C:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/.venv/Scripts/python.exe"
+
+# Diretorios de busca de modulos
+search-path = ["src", "."]
+
+# Nao reportar imports nao resolvidos (ex: pyrealsense2, ultralytics)
+ignore-missing-imports = true
+
+# Nao checar arquivos fora do projeto
+project-includes = ["src", "start_test.py"]

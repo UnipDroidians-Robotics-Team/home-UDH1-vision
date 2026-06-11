@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import cv2
+import numpy as np
+import os
+from typing import Tuple, Any, Dict, List, Optional
+from .interfaces import FrameSource, PerceptionEngine
+
+# Patch de segurança para PyTorch 2.6+ se necessário
+try:
+    import torch
+    original_load = torch.load
+    def patched_load(*args, **kwargs):
+        kwargs['weights_only'] = False
+        return original_load(*args, **kwargs)
+    torch.load = patched_load
+except Exception:
+    pass
+
+from ultralytics import YOLO
+
+class ColorAnalyzer:
+    """
+    Componente para analisar e classificar a cor dominante de um objeto
+    dentro de sua caixa delimitadora (bounding box).
+    """
+    
+    @staticmethod
+    def get_dominant_color(frame: np.ndarray, box: Tuple[int, int, int, int]) -> str:
+        """
+        Analisa o recorte da bounding box, converte para HSV e classifica a cor.
+        """
+        x1, y1, x2, y2 = box
+        h, w, _ = frame.shape
+        
+        # Garantir limites da imagem
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w, x2), min(h, y2)
+        
+        if (x2 - x1) < 5 or (y2 - y1) < 5:
+            return "Indefinida"
+            
+        # Reduzir a caixa de análise para focar no centro do objeto e evitar o fundo
+        box_w = x2 - x1
+        box_h = y2 - y1
+        cx1 = x1 + int(box_w * 0.25)
+        cx2 = x2 - int(box_w * 0.25)
+        cy1 = y1 + int(box_h * 0.25)
+        cy2 = y2 - int(box_h * 0.25)
+        
+        # Garante tamanho mínimo após encolher
+        if (cx2 - cx1) < 2 or (cy2 - cy1) < 2:
+            cx1, cx2, cy1, cy2 = x1, x2, y1, y2
+            
+        crop = frame[cy1:cy2, cx1:cx2]
+        
+        # Converter para HSV
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        
+        # Calcular a média dos canais H, S e V
+        mean_h = np.mean(hsv[:, :, 0])
+        mean_s = np.mean(hsv[:, :, 1])
+        mean_v = np.mean(hsv[:, :, 2])
+        
+        # Classificação de cor baseada em limiares HSV típicos
+        # H (Hue/Matiz): 0-180 no OpenCV
+        # S (Saturation/Saturação): 0-255
+        # V (Value/Brilho): 0-255
+        
+        if mean_v < 40:
+            return "Preto"
+        elif mean_s < 40 and mean_v > 180:
+            return "Branco"
+        elif mean_s < 45:
+            return "Cinza"
+            
+        # Matizes de cor
+        if mean_h < 8 or mean_h > 172:
+            return "Vermelho"
+        elif 8 <= mean_h < 22:
+            return "Laranja"
+        elif 22 <= mean_h < 38:
+            return "Amarelo"
+        elif 38 <= mean_h < 85:
+            return "Verde"
+        elif 85 <= mean_h < 130:
+            return "Azul"
+        elif 130 <= mean_h <= 172:
+            return "Roxo"
+            
+        return "Indefinida"
+
+
+class DistanceEstimator:
+    """
+    Componente para medir/estimar a distância física até um objeto.
+    Usa dados do sensor RealSense ou calcula a estimativa de tamanho para simulação.
+    """
+    
+    # Dicionário de alturas reais padrão em metros para objetos comuns
+    # para usar na fórmula de pinhole em simulação
+    REAL_HEIGHTS = {
+        "person": 1.70,
+        "bottle": 0.25,
+        "cup": 0.12,
+        "chair": 0.90,
+        "dining table": 0.75,
+        "tv": 0.60,
+        "laptop": 0.25,
+        "cell phone": 0.15,
+        "book": 0.20,
+        "backpack": 0.45,
+        "handbag": 0.35,
+        "umbrella": 0.80,
+    }
+    
+    @staticmethod
+    def get_distance(
+        source: FrameSource, 
+        center: Tuple[int, int], 
+        class_name: str, 
+        box_height: int,
+        is_simulation: bool
+    ) -> float:
+        """
+        Calcula a distância. Se for simulação, usa estimativa de tamanho.
+        Se for RealSense física, lê a profundidade direta do sensor com tratamento de ruído.
+        """
+        cx, cy = center
+        
+        if not is_simulation:
+            # Captura real da RealSense
+            dist = source.get_distance_at(cx, cy)
+            
+            # Tratamento de ruído/sombras: se a profundidade for 0, 
+            # testar uma pequena matriz de vizinhança (3x3) e pegar a mediana dos não nulos
+            if dist == 0.0:
+                dists = []
+                for dy in [-5, 0, 5]:
+                    for dx in [-5, 0, 5]:
+                        d_val = source.get_distance_at(cx + dx, cy + dy)
+                        if d_val > 0.0:
+                            dists.append(d_val)
+                if dists:
+                    dist = float(np.median(dists))
+            
+            # Limites físicos de segurança do sensor
+            if 0.1 < dist < 12.0:
+                return round(dist, 2)
+                
+        # --- ESTIMATIVA DE SIMULAÇÃO ---
+        # Se for simulação ou se a leitura do sensor falhou (dist = 0.0)
+        # Fórmula: Distância = (Altura_Real_Objeto * Distância_Focal_Simulada) / Altura_Pixel_Objeto
+        # Distância focal típica simulada para 640x480 é ~500 pixels
+        focal_length = 550.0
+        real_h = DistanceEstimator.REAL_HEIGHTS.get(class_name, 0.35) # Default 35cm
+        
+        est_dist = (real_h * focal_length) / max(1, box_height)
+        
+        # Adiciona um limitador plausível para simulação
+        return round(max(0.25, min(est_dist, 8.0)), 2)
+
+
+class YoloEngine(PerceptionEngine):
+    """
+    Motor de processamento principal que combina YOLOv8, ColorAnalyzer e DistanceEstimator.
+    """
+    
+    def __init__(self, model_path: str = "yolov8n.pt", threshold: float = 0.45):
+        self.model_path = model_path
+        self.threshold = threshold
+        self.model = None
+        
+        self.init_model()
+        
+    def init_model(self) -> None:
+        """Carrega o modelo YOLOv8."""
+        # Se o modelo não existir localmente no CWD, tenta procurar em outros locais
+        if not os.path.exists(self.model_path):
+            # Tentar verificar a pasta raiz do outro projeto de robótica
+            ref_path = "C:/Users/mayco/Documents/GitHub/UNIP_Droidians_Robotics/yolov8n.pt"
+            if os.path.exists(ref_path):
+                self.model_path = ref_path
+                print(f"[YOLO] Usando pesos YOLOv8 existentes em: {ref_path}")
+            else:
+                print(f"[YOLO] Pesos não encontrados em '{self.model_path}'. O Ultralytics irá baixá-los automaticamente.")
+                
+        self.model = YOLO(self.model_path)
+        print(f"[YOLO] Modelo inicializado com sucesso de: {self.model_path} (Limiar: {self.threshold})")
+
+    def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource) -> List[Dict[str, Any]]:
+        """
+        Processa o frame e retorna a lista de objetos estruturados com cor, distância e coordenadas 3D.
+        """
+        # Detecção de objetos YOLOv8
+        results = self.model(color_frame, conf=self.threshold, verbose=False)
+        
+        detections = []
+        is_sim = hasattr(source, "source_input") # Se tiver "source_input", é a classe FallbackSource (Simulação)
+        
+        if results and len(results) > 0:
+            result = results[0]
+            boxes = result.boxes
+            
+            for box in boxes:
+                xyxy = box.xyxy[0].cpu().numpy()
+                x1, y1, x2, y2 = int(xyxy[0]), int(xyxy[1]), int(xyxy[2]), int(xyxy[3])
+                
+                conf = float(box.conf[0].cpu().numpy())
+                cls_id = int(box.cls[0].cpu().numpy())
+                class_name = self.model.names[cls_id]
+                
+                # Coordenadas centrais da caixa
+                cx = x1 + (x2 - x1) // 2
+                cy = y1 + (y2 - y1) // 2
+                
+                # 1. Obter Cor Dominante
+                color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
+                
+                # 2. Obter Distância (sensor RealSense ou estimativa)
+                distance = DistanceEstimator.get_distance(
+                    source=source,
+                    center=(cx, cy),
+                    class_name=class_name,
+                    box_height=(y2 - y1),
+                    is_simulation=is_sim
+                )
+                
+                # 3. Obter coordenadas espaciais 3D (X, Y, Z) e Azimute (Bearing)
+                # Parâmetros intrínsecos obtidos dinamicamente da fonte (suporta RealSense D457)
+                fx, fy, img_cx, img_cy = source.get_intrinsics()
+                
+                z_spatial = distance
+                x_spatial = (cx - img_cx) * z_spatial / fx
+                y_spatial = (img_cy - cy) * z_spatial / fy  # Inverter Y para que cima seja positivo
+                
+                # Calcular bearing (azimute lateral em graus)
+                # bearing positivo = direita, negativo = esquerda
+                if z_spatial > 0:
+                    bearing = float(np.arctan2(x_spatial, z_spatial) * (180.0 / np.pi))
+                else:
+                    bearing = 0.0
+                
+                detections.append({
+                    "class": class_name,
+                    "class_id": cls_id,
+                    "confidence": conf,
+                    "box": [x1, y1, x2, y2],
+                    "center": (cx, cy),
+                    "color": color_name,
+                    "distance": distance,
+                    "x_spatial": round(x_spatial, 2),
+                    "y_spatial": round(y_spatial, 2),
+                    "z_spatial": round(z_spatial, 2),
+                    "bearing": round(bearing, 1)
+                })
+                
+        return detections
+
+    def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]]) -> np.ndarray:
+        """
+        Desenha as caixas delimitadoras e o texto contendo "Objeto | Cor | Coordenadas XYZ" no frame.
+        """
+        annotated_frame = color_frame.copy()
+        
+        for det in results:
+            x1, y1, x2, y2 = det["box"]
+            cls_name = det["class"]
+            conf = det["confidence"]
+            color_name = det["color"]
+            x_sp = det["x_spatial"]
+            y_sp = det["y_spatial"]
+            z_sp = det["z_spatial"]
+            
+            # Formatar o texto exibindo o nome do objeto, cor e as coordenadas espaciais
+            label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+            
+            # Escolher cor do overlay (Verde Neon)
+            overlay_color = (0, 255, 0)
+            
+            # Encolher o retângulo 8% em cada lado (mais justo ao objeto detectado)
+            shrink = 0.08
+            dx = int((x2 - x1) * shrink)
+            dy = int((y2 - y1) * shrink)
+            x1 = x1 + dx
+            y1 = y1 + dy
+            x2 = x2 - dx
+            y2 = y2 - dy
+
+            # Caixa delimitadora
+            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), overlay_color, 2)
+            
+            # Retângulo de fundo para o texto
+            font = cv2.FONT_HERSHEY_SIMPLEX
+            font_scale = 0.45
+            thickness = 1
+            (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
+            
+            text_y1 = max(y1 - 25, 0)
+            cv2.rectangle(
+                annotated_frame, 
+                (x1, text_y1), 
+                (x1 + text_w + 10, text_y1 + text_h + 10), 
+                overlay_color, 
+                -1
+            )
+            
+            # Escrever o texto em preto sobre o retângulo verde neon
+            cv2.putText(
+                annotated_frame,
+                label,
+                (x1 + 5, text_y1 + text_h + 5),
+                font,
+                font_scale,
+                (0, 0, 0),
+                thickness,
+                cv2.LINE_AA
+            )
+            
+            # Desenhar um pequeno ponto no centro do objeto
+            cx, cy = det["center"]
+            cv2.circle(annotated_frame, (cx, cy), 4, (0, 0, 255), -1)
+            
+        return annotated_frame

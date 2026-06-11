@@ -1,0 +1,8 @@
+opencv-python
+ultralytics
+mediapipe
+fastapi
+uvicorn
+numpy
+pyrealsense2
+websockets

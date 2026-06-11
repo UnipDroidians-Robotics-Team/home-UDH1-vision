@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UD-H1 Vision Dashboard | Droidians Robotics</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- HEADER -->
+        <header class="app-header">
+            <div class="header-logo">
+                <div class="logo-icon">🤖</div>
+                <div class="logo-text">
+                    <h1>UD-H1 Vision Stack</h1>
+                    <span class="subtitle">Droidians Computer Vision Suite</span>
+                </div>
+            </div>
+            <div class="header-status">
+                <div id="status-camera-pill" class="status-pill status-simulated">
+                    <span class="status-indicator"></span>
+                    <span id="status-camera-text">Buscando Câmera...</span>
+                </div>
+                <div class="status-pill status-connection" id="status-ws-pill">
+                    <span class="status-indicator"></span>
+                    <span id="status-ws-text">Desconectado</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- MAIN LAYOUT -->
+        <main class="app-main-grid">
+            
+            <!-- STREAMS GRID (LEFT COLUMN) -->
+            <section class="streams-section card">
+                <div class="card-header">
+                    <h2> feeds de vídeo em tempo real</h2>
+                    <span class="fps-counter" id="fps-value">0.0 FPS</span>
+                </div>
+                <div class="streams-container">
+                    <!-- RGB COLOR STREAM -->
+                    <div class="stream-box" id="panel-rgb">
+                        <div class="stream-title">
+                            <span class="stream-icon">📷</span>
+                            <h3>Stream Colorido (RGB) + Bounding Boxes</h3>
+                            <button class="panel-toggle-btn active" data-panel="rgb" title="Desligar painel">⏻</button>
+                        </div>
+                        <div class="canvas-wrapper">
+                            <img id="rgb-canvas" src="" alt="Stream de vídeo colorido" class="video-feed" />
+                            <div id="no-signal-rgb" class="no-signal">AGUARDANDO SINAL...</div>
+                            <div class="panel-disabled-overlay" id="overlay-rgb">PAINEL DESATIVADO</div>
+                        </div>
+                    </div>
+
+                    <!-- DEPTH MAP STREAM -->
+                    <div class="stream-box" id="panel-depth">
+                        <div class="stream-title">
+                            <span class="stream-icon">🌌</span>
+                            <h3>Mapa de Profundidade (Depth Map)</h3>
+                            <button class="panel-toggle-btn active" data-panel="depth" title="Desligar painel">⏻</button>
+                        </div>
+                        <div class="canvas-wrapper">
+                            <img id="depth-canvas" src="" alt="Stream do sensor de profundidade" class="video-feed" />
+                            <div id="no-signal-depth" class="no-signal">AGUARDANDO PROFUNDIDADE...</div>
+                            <div class="panel-disabled-overlay" id="overlay-depth">PAINEL DESATIVADO</div>
+                        </div>
+                    </div>
+
+                    <!-- CANNY EDGE DETECTION STREAM -->
+                    <div class="stream-box" id="panel-edge">
+                        <div class="stream-title">
+                            <span class="stream-icon">🔬</span>
+                            <h3>Detecção de Bordas (Canny)</h3>
+                            <span class="stream-badge badge-cyan">OpenCV</span>
+                            <button class="panel-toggle-btn active" data-panel="edge" title="Desligar painel">⏻</button>
+                        </div>
+                        <div class="canvas-wrapper">
+                            <img id="edge-canvas" src="" alt="Stream de detecção de bordas Canny" class="video-feed" />
+                            <div id="no-signal-edge" class="no-signal">AGUARDANDO SINAL...</div>
+                            <div class="panel-disabled-overlay" id="overlay-edge">PAINEL DESATIVADO</div>
+                        </div>
+                    </div>
+
+                    <!-- MOTION DETECTION STREAM -->
+                    <div class="stream-box" id="panel-motion">
+                        <div class="stream-title">
+                            <span class="stream-icon">🌊</span>
+                            <h3>Mapa de Movimento (Frame Diff)</h3>
+                            <span class="stream-badge badge-purple">CV</span>
+                            <button class="panel-toggle-btn active" data-panel="motion" title="Desligar painel">⏻</button>
+                        </div>
+                        <div class="canvas-wrapper">
+                            <img id="motion-canvas" src="" alt="Stream de detecção de movimento" class="video-feed" />
+                            <div id="no-signal-motion" class="no-signal">AGUARDANDO SINAL...</div>
+                            <div class="panel-disabled-overlay" id="overlay-motion">PAINEL DESATIVADO</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SIDEBAR CONTROLS & TELEMETRY (RIGHT COLUMN) -->
+            <div class="sidebar-container">
+                
+                <!-- CONTROLS CARD -->
+                <section class="controls-card card">
+                    <div class="card-header">
+                        <h2>Painel de Controle</h2>
+                    </div>
+                    <div class="control-groups">
+                        <!-- INPUT SOURCE SELECT -->
+                        <div class="control-group">
+                            <label for="input-source-select" class="control-label">Fonte de Entrada</label>
+                            <div class="select-wrapper">
+                                <select id="input-source-select">
+                                    <option value="laptop">Câmera do Notebook (Built-in)</option>
+                                    <option value="auto">Auto-Detectar RealSense D457</option>
+                                    <option value="realsense">Forçar Intel RealSense D457</option>
+                                    <option value="webcam">Webcam Padrão (USB)</option>
+                                    <option value="video">Vídeo de Simulação (video.mp4)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- YOLO SWITCH -->
+                        <div class="control-group switch-group">
+                            <div class="control-label-wrapper">
+                                <label for="yolo-toggle-checkbox" class="control-label">Detecção de Objetos (YOLOv8)</label>
+                                <span class="control-desc">Ativa ou desativa inferência de IA</span>
+                            </div>
+                            <label class="switch" for="yolo-toggle-checkbox">
+                                <input type="checkbox" id="yolo-toggle-checkbox" checked aria-label="Ativar Detecção de Objetos (YOLOv8)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+
+                        <!-- FACE RECOGNITION SWITCH -->
+                        <div class="control-group switch-group">
+                            <div class="control-label-wrapper">
+                                <label for="face-rec-toggle-checkbox" class="control-label">Reconhecimento Facial</label>
+                                <span class="control-desc">Identifica rostos locais cadastrados</span>
+                            </div>
+                            <label class="switch" for="face-rec-toggle-checkbox">
+                                <input type="checkbox" id="face-rec-toggle-checkbox" aria-label="Ativar Reconhecimento Facial">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+
+                        <!-- CONFIDENCE THRESHOLD SLIDER -->
+                        <div class="control-group">
+                            <div class="slider-header">
+                                <label for="threshold-range" class="control-label">Limiar de Confiança</label>
+                                <span id="threshold-val-display" class="badge">45%</span>
+                            </div>
+                            <input type="range" id="threshold-range" min="15" max="95" value="45" class="range-slider">
+                        </div>
+                    </div>
+                </section>
+
+                <!-- RADAR VIEW CARD -->
+                <section class="radar-card card">
+                    <div class="card-header">
+                        <h2>Radar Espacial 3D (Top-Down)</h2>
+                    </div>
+                    <div class="radar-container">
+                        <canvas id="radar-canvas" width="330" height="300"></canvas>
+                    </div>
+                </section>
+
+                <!-- LIVE TELEMETRY CARD -->
+                <section class="telemetry-card card">
+                    <div class="card-header">
+                        <h2>Telemetria em Tempo Real</h2>
+                        <span class="badge badge-pulse" id="telemetry-count">0 Detectados</span>
+                    </div>
+                    
+                    <div class="telemetry-table-wrapper">
+                        <table class="telemetry-table" id="detection-table">
+                            <thead>
+                                <tr>
+                                    <th>Objeto</th>
+                                    <th>Cor</th>
+                                    <th>Posição [X, Y, Z] (m)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="detection-table-body">
+                                <tr>
+                                    <td colspan="3" class="table-empty">Nenhum objeto detectado no momento</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+
+            </div>
+        </main>
+    </div>
+    <script src="/static/app.js"></script>
+</body>
+</html>

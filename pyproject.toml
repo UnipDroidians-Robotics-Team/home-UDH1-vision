@@ -1,0 +1,10 @@
+[tool.pyrefly]
+# Usa o Python do ambiente virtual local em vez do Windows Store Python.
+# Isso resolve os erros "Cannot find module" e "Could not find name".
+python-interpreter-path = "C:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/.venv/Scripts/python.exe"
+
+# Inclui a pasta src/ no caminho de busca de módulos
+search-path = ["src", "."]
+
+# Ignora erros em imports que não podem ser resolvidos estaticamente
+ignore-missing-imports = true
