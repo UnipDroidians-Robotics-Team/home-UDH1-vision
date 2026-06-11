@@ -33,6 +33,16 @@
     const thresholdRange = document.getElementById("threshold-range");
     const thresholdDisplay = document.getElementById("threshold-val-display");
     
+    // Toggles de visualização de feeds
+    const toggleDepthView = document.getElementById("toggle-depth-view");
+    const toggleEdgeView = document.getElementById("toggle-edge-view");
+    const toggleMotionView = document.getElementById("toggle-motion-view");
+    
+    const panelDepth = document.getElementById("panel-depth");
+    const panelEdge = document.getElementById("panel-edge");
+    const panelMotion = document.getElementById("panel-motion");
+    const streamsContainer = document.querySelector(".streams-container");
+    
 
     let socket = null;
     let reconnectInterval = 2000;
@@ -390,6 +400,31 @@
 
 
 
+    // --- LÓGICA DE DISSOCIAÇÃO DE LAYOUT DE STREAMS ---
+    function updateStreamsLayout() {
+        const showDepth = toggleDepthView.checked;
+        const showEdge = toggleEdgeView.checked;
+        const showMotion = toggleMotionView.checked;
+
+        panelDepth.classList.toggle("hidden-panel", !showDepth);
+        panelEdge.classList.toggle("hidden-panel", !showEdge);
+        panelMotion.classList.toggle("hidden-panel", !showMotion);
+
+        let visibleCount = 1; // RGB sempre visível
+        if (showDepth) visibleCount++;
+        if (showEdge) visibleCount++;
+        if (showMotion) visibleCount++;
+
+        streamsContainer.classList.remove("columns-1", "columns-2", "columns-4");
+        if (visibleCount === 1) {
+            streamsContainer.classList.add("columns-1");
+        } else if (visibleCount === 2) {
+            streamsContainer.classList.add("columns-2");
+        } else {
+            streamsContainer.classList.add("columns-4");
+        }
+    }
+
     // --- BIND DE EVENT LISTENERS ---
     sourceSelect.addEventListener("change", sendSettings);
     yoloToggle.addEventListener("change", sendSettings);
@@ -401,7 +436,12 @@
     
     thresholdRange.addEventListener("change", sendSettings);
 
-    // Inicialização automática
+    toggleDepthView.addEventListener("change", updateStreamsLayout);
+    toggleEdgeView.addEventListener("change", updateStreamsLayout);
+    toggleMotionView.addEventListener("change", updateStreamsLayout);
+
+    // Inicialização automática e layout inicial
+    updateStreamsLayout();
     connectWebSocket();
 
 })();

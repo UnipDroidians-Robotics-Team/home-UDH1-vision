@@ -157,6 +157,37 @@
                             </div>
                             <input type="range" id="threshold-range" min="15" max="95" value="45" class="range-slider">
                         </div>
+
+                        <!-- FEED VISUALIZATION OPTIONS -->
+                        <div class="control-group">
+                            <label class="control-label">Visualização de Telas Auxiliares</label>
+                            <div class="feeds-visibility-options">
+                                <!-- DEPTH MAP SWITCH -->
+                                <div class="feed-visibility-row">
+                                    <span class="feed-label">Mapa de Profundidade (Depth)</span>
+                                    <label class="switch" for="toggle-depth-view">
+                                        <input type="checkbox" id="toggle-depth-view" aria-label="Exibir Mapa de Profundidade">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <!-- CANNY SWITCH -->
+                                <div class="feed-visibility-row">
+                                    <span class="feed-label">Detecção de Bordas (Canny)</span>
+                                    <label class="switch" for="toggle-edge-view">
+                                        <input type="checkbox" id="toggle-edge-view" aria-label="Exibir Detecção de Bordas">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                                <!-- MOTION SWITCH -->
+                                <div class="feed-visibility-row">
+                                    <span class="feed-label">Mapa de Movimento</span>
+                                    <label class="switch" for="toggle-motion-view">
+                                        <input type="checkbox" id="toggle-motion-view" aria-label="Exibir Mapa de Movimento">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </section>
 

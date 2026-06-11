@@ -225,6 +225,26 @@ body {
     grid-template-rows: 1fr 1fr;
     gap: 20px;
     flex: 1;  /* Estica para preencher o card inteiro */
+    transition: var(--transition-smooth);
+}
+
+.streams-container.columns-1 {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr;
+}
+
+.streams-container.columns-2 {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr;
+}
+
+.streams-container.columns-4 {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+}
+
+.hidden-panel {
+    display: none !important;
 }
 
 @media (max-width: 768px) {
@@ -391,6 +411,29 @@ body {
     display: flex;
     flex-direction: column;
     gap: 24px;
+}
+
+/* Feed Visibility Control Styling */
+.feeds-visibility-options {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: rgba(255, 255, 255, 0.02);
+    padding: 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+}
+
+.feed-visibility-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.feed-label {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-muted);
 }
 
 /* Form Controls & Styling */
