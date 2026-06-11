@@ -22,6 +22,31 @@ from vision.realsense_source import RealsenseSource, REALSENSE_AVAILABLE
 from vision.fallback_source import FallbackSource
 from vision.engines import YoloEngine
 
+# --- CONFIGURAÇÃO OPCIONAL DO ROS 2 ---
+ROS2_AVAILABLE = False
+ros2_node = None
+ros2_detection_pub = None
+ros2_image_pub = None
+
+try:
+    import rclpy
+    from std_msgs.msg import String
+    from sensor_msgs.msg import Image
+    
+    # Se rclpy não foi inicializado ainda, inicializa
+    if not rclpy.ok():
+        rclpy.init()
+        
+    ros2_node = rclpy.create_node('droidians_cv_bridge')
+    ros2_detection_pub = ros2_node.create_publisher(String, '/droidians/vision/detections', 10)
+    ros2_image_pub = ros2_node.create_publisher(Image, '/droidians/vision/image_raw', 10)
+    ROS2_AVAILABLE = True
+    print("[ROS 2] Inicializado com sucesso em modo Híbrido!")
+except ImportError:
+    print("[ROS 2] rclpy não disponível. Executando em modo Standalone puro.")
+except Exception as e:
+    print(f"[ROS 2] Erro ao carregar integração: {e}")
+
 app = FastAPI(title="Droidians RealSense CV Stack")
 
 # Caminhos absolutos das pastas do projeto
@@ -293,6 +318,31 @@ def video_processing_loop():
                 main_loop
             )
             
+            # Publicação nos tópicos do ROS 2 se disponível
+            if ROS2_AVAILABLE and ros2_node is not None:
+                try:
+                    if ros2_detection_pub is not None:
+                        from std_msgs.msg import String
+                        det_msg = String()
+                        det_msg.data = json.dumps(detections)
+                        ros2_detection_pub.publish(det_msg)
+                        
+                    if ros2_image_pub is not None and annotated_frame is not None:
+                        from sensor_msgs.msg import Image
+                        stamp = ros2_node.get_clock().now().to_msg()
+                        img_msg = Image()
+                        img_msg.header.stamp = stamp
+                        img_msg.header.frame_id = "camera_color_optical_frame"
+                        img_msg.height = annotated_frame.shape[0]
+                        img_msg.width = annotated_frame.shape[1]
+                        img_msg.encoding = "bgr8"
+                        img_msg.is_bigendian = 0
+                        img_msg.step = annotated_frame.shape[1] * 3
+                        img_msg.data = annotated_frame.tobytes()
+                        ros2_image_pub.publish(img_msg)
+                except Exception as ros_err:
+                    pass
+            
         except Exception as e:
             print(f"[CORE] Erro de compressão/transmissão: {e}")
             
@@ -369,6 +419,19 @@ def shutdown_event():
         state.thread.join(timeout=2.0)
     if state.active_source:
         state.active_source.release()
+        
+    # Finalizar ROS 2 se inicializado
+    global ROS2_AVAILABLE, ros2_node
+    if ROS2_AVAILABLE:
+        try:
+            if ros2_node:
+                ros2_node.destroy_node()
+            import rclpy
+            if rclpy.ok():
+                rclpy.shutdown()
+        except Exception:
+            pass
+            
     print("[SYS] Servidor desligado e recursos limpos.")
 
 

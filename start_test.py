@@ -30,12 +30,22 @@ def is_port_in_use(host: str, port: int) -> bool:
 
 
 def find_browser_exe():
-    candidates = [
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    ]
+    if sys.platform == "win32":
+        candidates = [
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ]
+    else:
+        candidates = [
+            "/usr/bin/google-chrome",
+            "/usr/bin/chromium-browser",
+            "/usr/bin/firefox",
+            "/usr/bin/microsoft-edge",
+            "/usr/bin/chromium",
+            "/snap/bin/chromium"
+        ]
     for path in candidates:
         if os.path.exists(path):
             return path
@@ -61,7 +71,10 @@ def open_browser(url: str) -> None:
     global _browser_proc
     exe = find_browser_exe()
     if exe:
-        profile_dir = os.path.join(os.environ.get("TEMP", "."), "droidians_cv_profile")
+        if sys.platform == "win32":
+            profile_dir = os.path.join(os.environ.get("TEMP", "."), "droidians_cv_profile")
+        else:
+            profile_dir = os.path.join(os.environ.get("TEMP", os.environ.get("TMPDIR", "/tmp")), "droidians_cv_profile")
         _browser_proc = subprocess.Popen(
             [exe, f"--app={url}", "--new-window",
              f"--user-data-dir={profile_dir}",
@@ -87,32 +100,53 @@ def close_browser() -> None:
     pid = _browser_proc.pid
     print(f"[BROWSER] Fechando browser (PID {pid})...")
     try:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                       capture_output=True)
+        _browser_proc.terminate()
+        _browser_proc.wait(timeout=2)
     except Exception:
-        pass
+        try:
+            _browser_proc.kill()
+        except Exception:
+            pass
     _browser_proc = None
 
 
 def kill_port(port: int) -> bool:
     """
-    Mata o processo que esta usando a porta no Windows via netstat + taskkill.
+    Mata o processo que esta usando a porta (Windows & Linux).
     Retorna True se conseguiu matar.
     """
-    try:
-        result = subprocess.run(
-            ["netstat", "-ano"],
-            capture_output=True, text=True
-        )
-        for line in result.stdout.splitlines():
-            if f":{port}" in line and "LISTENING" in line:
-                pid = line.strip().split()[-1]
-                subprocess.run(["taskkill", "/PID", pid, "/F"],
-                               capture_output=True)
-                print(f"[SYS] Processo da porta {port} (PID {pid}) encerrado.")
+    if sys.platform == "win32":
+        try:
+            result = subprocess.run(
+                ["netstat", "-ano"],
+                capture_output=True, text=True
+            )
+            for line in result.stdout.splitlines():
+                if f":{port}" in line and "LISTENING" in line:
+                    pid = line.strip().split()[-1]
+                    subprocess.run(["taskkill", "/PID", pid, "/F"],
+                                   capture_output=True)
+                    print(f"[SYS] Processo da porta {port} (PID {pid}) encerrado.")
+                    return True
+        except Exception as e:
+            print(f"[ERRO] Nao foi possivel matar a porta {port}: {e}")
+    else:
+        try:
+            # Tenta fuser
+            subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)
+            print(f"[SYS] Porta {port} liberada via fuser.")
+            return True
+        except Exception:
+            try:
+                # Fallback para lsof
+                result = subprocess.run(["lsof", "-t", f"-i:{port}"], capture_output=True, text=True)
+                pids = result.stdout.strip().split()
+                for pid in pids:
+                    os.kill(int(pid), signal.SIGKILL)
+                print(f"[SYS] Porta {port} liberada via lsof.")
                 return True
-    except Exception as e:
-        print(f"[ERRO] Nao foi possivel matar a porta {port}: {e}")
+            except Exception as e:
+                print(f"[ERRO] Nao foi possivel liberar a porta {port}: {e}")
     return False
 
 
@@ -124,8 +158,11 @@ def shutdown(signum=None, frame=None) -> None:
     global _server_pid
     if _server_pid:
         try:
-            subprocess.run(["taskkill", "/PID", str(_server_pid), "/T", "/F"],
-                           capture_output=True)
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/PID", str(_server_pid), "/T", "/F"],
+                               capture_output=True)
+            else:
+                os.kill(_server_pid, signal.SIGTERM)
             print(f"[SYS] Servidor (PID {_server_pid}) encerrado.")
         except Exception:
             pass
@@ -138,6 +175,7 @@ def shutdown(signum=None, frame=None) -> None:
 
     print("[SYS] Ate mais!")
     os._exit(0)
+
 
 
 # ---------------------------------------------------------------------------

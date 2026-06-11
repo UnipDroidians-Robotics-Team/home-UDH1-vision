@@ -64,6 +64,43 @@ Computer_Vision_Unip_Droidians/
 
 ---
 
+## 🤖 Integração com ROS 2 Humble (Linux / WSL2)
+
+O repositório é estruturado como um pacote nativo do ROS 2 (`ament_python`), permitindo sua compilação em workspaces como o `colcon`.
+
+### 1. Compilação no Workspace
+Mova ou faça link simbólico do repositório dentro do seu workspace (ex: `~/athome_ws/src/`) e compile:
+```bash
+cd ~/athome_ws
+colcon build --packages-select computer_vision_unip_droidians
+source install/setup.bash
+```
+
+### 2. Executando o Nó Standalone (Headless)
+Para rodar a percepção de imagem e publicar as detecções em tópicos do ROS 2 sem o servidor web:
+```bash
+ros2 run computer_vision_unip_droidians vision_node
+```
+**Tópicos Publicados:**
+- `/droidians/vision/detections` (`std_msgs/msg/String`): Payload JSON contendo as classes, coordenadas 3D $(X,Y,Z)$, distância e cor dominante dos alvos.
+- `/droidians/vision/image_raw` (`sensor_msgs/msg/Image`): Imagem colorida anotada (com bounding boxes).
+- `/droidians/vision/depth_raw` (`sensor_msgs/msg/Image`): Mapa de calor da profundidade (colormap).
+
+---
+
+## 🐧 Executando no Linux / WSL2 (Dashboard Web)
+
+O script `start_test.py` é totalmente multiplataforma. Para iniciar o painel web no Ubuntu ou WSL2:
+```bash
+# Ativar ambiente virtual linux
+source .venv/bin/activate
+# Iniciar stack de visão
+python start_test.py
+```
+*(No Linux, o script buscará automaticamente o navegador Google Chrome, Chromium ou Edge para abrir a janela do dashboard local).*
+
+---
+
 ## 📘 Manuais Detalhados
 Para instruções aprofundadas, consulte a pasta [`docs/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs):
 - 📄 [Manual de Instalação e Execução](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_EXECUCAO.md)
