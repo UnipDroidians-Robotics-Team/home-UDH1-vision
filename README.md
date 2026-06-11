@@ -33,11 +33,14 @@ Computer_Vision_Unip_Droidians/
 ├── scripts/               # Scripts de validação e ferramentas auxiliares
 │   ├── test_env.py        # Validador de integridade das bibliotecas
 │   └── train_custom.py    # Script de treinamento da rede personalizada
-├── src/
+├── src/                   # Pacote principal e metadados ROS 2
+│   ├── package.xml        # Manifesto do pacote ROS 2
+│   ├── setup.py           # Script de instalação do pacote ROS 2
+│   ├── setup.cfg          # Configuração de scripts de execução
 │   ├── main.py            # Servidor HTTP/WebSocket FastAPI
 │   ├── templates/         # Interface visual (HTML)
 │   ├── static/            # Estilos, scripts JS e banco co-facial
-│   └── vision/            # Core de visão (SOLID interfaces e motores)
+│   └── vision/            # Core de visão e nó ROS 2 Humble
 ├── README.md              # Este manual geral
 └── start_test.py          # Script único de validação e início
 ```

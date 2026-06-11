@@ -6,8 +6,7 @@ package_name = 'computer_vision_unip_droidians'
 setup(
     name=package_name,
     version='1.0.0',
-    packages=find_packages(where='src'),
-    package_dir={'': 'src'},
+    packages=find_packages(),
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
