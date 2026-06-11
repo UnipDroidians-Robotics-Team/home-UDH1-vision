@@ -42,6 +42,21 @@ def find_browser_exe():
     return None
 
 
+def monitor_browser_process() -> None:
+    """Monitora o processo do browser. Se fechado pelo usuario, finaliza o fluxo."""
+    global _browser_proc
+    proc = _browser_proc
+    if proc is None:
+        return
+    while True:
+        if proc.poll() is not None:
+            if _browser_proc == proc:
+                print("\n[BROWSER] Janela do dashboard fechada pelo usuario. Finalizando fluxo...")
+                shutdown()
+            break
+        time.sleep(0.5)
+
+
 def open_browser(url: str) -> None:
     global _browser_proc
     exe = find_browser_exe()
@@ -55,6 +70,8 @@ def open_browser(url: str) -> None:
             stderr=subprocess.DEVNULL,
         )
         print(f"[BROWSER] Dashboard aberto (PID {_browser_proc.pid})")
+        # Inicia a thread de monitoramento do browser
+        threading.Thread(target=monitor_browser_process, daemon=True).start()
     else:
         webbrowser.open(url)
         print(f"[BROWSER] Dashboard aberto em: {url}")
@@ -120,7 +137,7 @@ def shutdown(signum=None, frame=None) -> None:
         kill_port(PORT)
 
     print("[SYS] Ate mais!")
-    sys.exit(0)
+    os._exit(0)
 
 
 # ---------------------------------------------------------------------------
