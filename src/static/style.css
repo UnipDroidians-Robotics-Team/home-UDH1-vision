@@ -166,14 +166,37 @@ body {
     align-items: stretch;
 }
 
-/* A coluna de streams ocupa a altura total disponível da página */
 .streams-section {
-    align-self: stretch;
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.controls-card {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.radar-card {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+.telemetry-card {
+    grid-column: 2;
+    grid-row: 2;
 }
 
 @media (max-width: 1100px) {
     .app-main-grid {
         grid-template-columns: 1fr;
+    }
+    
+    .streams-section,
+    .controls-card,
+    .radar-card,
+    .telemetry-card {
+        grid-column: auto;
+        grid-row: auto;
     }
 }
 
@@ -348,7 +371,7 @@ body {
 .video-feed {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     display: block;
     transition: var(--transition-smooth);
 }
