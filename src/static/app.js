@@ -33,6 +33,7 @@
     // Controles
     const sourceSelect = document.getElementById("input-source-select");
     const yoloToggle = document.getElementById("yolo-toggle-checkbox");
+    const yoloModelSelect = document.getElementById("yolo-model-select");
     const faceRecToggle = document.getElementById("face-rec-toggle-checkbox");
     const thresholdRange = document.getElementById("threshold-range");
     const thresholdDisplay = document.getElementById("threshold-val-display");
@@ -47,7 +48,8 @@
     // Estado da animação contínua do radar (165Hz)
     let latestDetections = [];
     let sweepAngle = Math.PI; // Inicia na horizontal esquerda (180 graus)
-    const sweepSpeed = 0.012; // Velocidade angular por frame
+    const sweepSpeed = 0.005; // Velocidade angular por frame (reduzida de 0.012)
+    let sweepDirection = 1; // 1 = horário (esquerda para direita), -1 = anti-horário (direita para esquerda)
     
     // Inicia loop de renderização sincronizado com a taxa de atualização da tela
     requestAnimationFrame(animateRadar);
@@ -277,7 +279,8 @@
         const slices = 25;
         for (let i = 0; i < slices; i++) {
             const alpha = (1.0 - (i / slices)) * 0.12;
-            const angle = sweepAngle - (i * 0.015);
+            // O rastro deve seguir atrás da direção atual do feixe
+            const angle = sweepAngle - sweepDirection * (i * 0.008);
             
             // Clipa visualmente no semicírculo superior
             if (angle >= Math.PI && angle <= 2 * Math.PI) {
@@ -475,11 +478,16 @@
     }
 
     function animateRadar() {
-        // Rotaciona o feixe (velocidade ajustada)
-        // No arco da tela (semicírculo superior), vai de Math.PI a 2 * Math.PI
-        sweepAngle += sweepSpeed;
+        // Rotaciona o feixe indo e voltando (efeito ping-pong)
+        // No semicírculo superior, vai de Math.PI (180° / esquerda) a 2 * Math.PI (360° / direita)
+        sweepAngle += sweepSpeed * sweepDirection;
+        
         if (sweepAngle > 2 * Math.PI) {
+            sweepAngle = 2 * Math.PI;
+            sweepDirection = -1; // Inverte direção para voltar (direita -> esquerda)
+        } else if (sweepAngle < Math.PI) {
             sweepAngle = Math.PI;
+            sweepDirection = 1; // Inverte direção para ir (esquerda -> direita)
         }
         
         // Redesenha o radar com os dados mais recentes
@@ -496,6 +504,7 @@
             action: "update_settings",
             source: sourceSelect.value,
             enable_yolo: yoloToggle.checked,
+            yolo_model: yoloModelSelect.value,
             enable_face_rec: faceRecToggle.checked,
             threshold: parseFloat(thresholdRange.value) / 100,
             view_mode: currentViewMode
@@ -514,7 +523,7 @@
         // Atualiza títulos e badges dinamicamente no painel do vídeo
         if (selectedMode === "rgb") {
             mainStreamIcon.textContent = "📷";
-            mainStreamTitleText.textContent = "Stream Colorido (RGB) + Bounding Boxes";
+            mainStreamTitleText.textContent = "Stream Colorido (RGB)";
             mainStreamBadge.style.display = "none";
         } else if (selectedMode === "depth") {
             mainStreamIcon.textContent = "🌌";
@@ -541,6 +550,7 @@
     // --- BIND DE EVENT LISTENERS ---
     sourceSelect.addEventListener("change", sendSettings);
     yoloToggle.addEventListener("change", sendSettings);
+    yoloModelSelect.addEventListener("change", sendSettings);
     faceRecToggle.addEventListener("change", sendSettings);
     
     thresholdRange.addEventListener("input", function() {

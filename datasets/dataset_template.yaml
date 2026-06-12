@@ -1,0 +1,23 @@
+# Droidians Robotics - Template de Configuração de Dataset YOLOv8
+# ---------------------------------------------------------------------
+# Como usar:
+# 1. Copie este arquivo para 'datasets/nome_do_seu_projeto.yaml'
+# 2. Altere os caminhos e liste os objetos nas classes (names) abaixo
+# 3. Use o arquivo para disparar o treinamento local
+
+# Caminho relativo ou absoluto da pasta contendo train/val
+path: ../datasets/nome_da_sua_pasta  # ex: ../datasets/ferramentas_unip
+
+# Subpastas de imagens correspondentes
+train: train/images
+val: val/images
+test: test/images  # Opcional (pode remover se não possuir conjunto de teste)
+
+# Mapeamento de Classes
+# O índice numérico (0, 1, 2...) deve bater exatamente com os IDs 
+# criados no Makesense.ai ou Roboflow.
+names:
+  0: objeto_classe_A    # ex: martelo
+  1: objeto_classe_B    # ex: chave_inglesa
+  2: objeto_classe_C    # ex: organizador
+  # Adicione mais classes conforme necessário

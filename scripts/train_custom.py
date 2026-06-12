@@ -118,6 +118,12 @@ def main():
         # Carrega o modelo YOLOv8 Nano base
         model = YOLO("yolov8n.pt")
         
+        # Auto-detectar aceleracao por GPU (CUDA) se disponivel
+        import torch
+        train_device = 0 if torch.cuda.is_available() else "cpu"
+        print(f"[YOLO] Dispositivo de treinamento selecionado: {train_device} "
+              f"({'GPU NVIDIA' if train_device == 0 else 'CPU'})")
+        
         # Executa o treino
         results = model.train(
             data=data_yaml_path,
@@ -125,7 +131,7 @@ def main():
             imgsz=imgsz,
             batch=batch,
             workers=2,     # otimizado para windows
-            device="cpu"   # altere para 0 se tiver placa de video Nvidia CUDA configurada
+            device=train_device
         )
         
         print("\n" + "=" * 70)

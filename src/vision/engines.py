@@ -4,6 +4,7 @@
 import cv2
 import numpy as np
 import os
+import threading
 from typing import Tuple, Any, Dict, List, Optional
 from .interfaces import FrameSource, PerceptionEngine
 
@@ -172,8 +173,15 @@ class YoloEngine(PerceptionEngine):
     """
     
     def __init__(self, model_path: str = "yolov8n.pt", threshold: float = 0.45):
-        # Se estiver usando o padrão, tenta carregar o modelo personalizado primeiro
-        if model_path == "yolov8n.pt":
+        self.lock = threading.Lock()
+        
+        # Se for um nome simples de modelo (ex: 'yolov8n.pt'), direciona para a pasta 'models/'
+        if not os.path.isabs(model_path) and not "/" in model_path and not "\\" in model_path:
+            os.makedirs("models", exist_ok=True)
+            model_path = os.path.join("models", model_path)
+
+        # Se o modelo base resolvido for yolov8n.pt, tenta carregar o modelo personalizado primeiro
+        if os.path.basename(model_path) == "yolov8n.pt":
             candidates = [
                 os.path.join("models", "best.pt"),
                 os.path.join("models", "custom_yolo.pt"),
@@ -193,34 +201,74 @@ class YoloEngine(PerceptionEngine):
         
     def init_model(self) -> None:
         """Carrega o modelo YOLOv8."""
-        # Se o modelo não existir localmente no CWD, tenta procurar em outros locais
-        if not os.path.exists(self.model_path):
-            # Tentar verificar a pasta raiz do outro projeto de robótica
-            ref_path = "C:/Users/mayco/Documents/GitHub/UNIP_Droidians_Robotics/yolov8n.pt"
-            if os.path.exists(ref_path):
-                self.model_path = ref_path
-                print(f"[YOLO] Usando pesos YOLOv8 existentes em: {ref_path}")
-            else:
-                print(f"[YOLO] Pesos não encontrados em '{self.model_path}'. O Ultralytics irá baixá-los automaticamente.")
+        with self.lock:
+            # Se o modelo não existir localmente no CWD, tenta procurar em outros locais
+            if not os.path.exists(self.model_path):
+                # Tentar verificar a pasta raiz do outro projeto de robótica
+                ref_path = "C:/Users/mayco/Documents/GitHub/UNIP_Droidians_Robotics/yolov8n.pt"
+                if os.path.exists(ref_path) and self.model_path == "yolov8n.pt":
+                    self.model_path = ref_path
+                    print(f"[YOLO] Usando pesos YOLOv8 existentes em: {ref_path}")
+                else:
+                    print(f"[YOLO] Pesos não encontrados em '{self.model_path}'. O Ultralytics irá baixá-los automaticamente.")
+                    
+            self.model = YOLO(self.model_path)
+            print(f"[YOLO] Modelo inicializado com sucesso de: {self.model_path} (Limiar: {self.threshold})")
+
+    def change_model(self, new_model_name: str) -> None:
+        """Altera dinamicamente os pesos do YOLOv8 em tempo de execução de forma thread-safe."""
+        # Resolvendo o caminho de destino no mesmo padrão do construtor
+        resolved_path = new_model_name
+        if resolved_path == "custom":
+            resolved_path = os.path.join("models", "best.pt")
+        elif not os.path.isabs(resolved_path) and not "/" in resolved_path and not "\\" in resolved_path:
+            resolved_path = os.path.join("models", resolved_path)
+            
+        with self.lock:
+            if self.model_path and os.path.normpath(self.model_path) == os.path.normpath(resolved_path):
+                return
                 
-        self.model = YOLO(self.model_path)
-        print(f"[YOLO] Modelo inicializado com sucesso de: {self.model_path} (Limiar: {self.threshold})")
+        print(f"[YOLO] Mudando modelo de '{self.model_path}' para '{resolved_path}'...")
+        
+        # Verificar existência se for um modelo local customizado
+        if not os.path.exists(resolved_path) and ("best.pt" in resolved_path or "custom" in resolved_path):
+            print(f"[YOLO] ERRO: O modelo personalizado em '{resolved_path}' não foi encontrado. Certifique-se de realizar o treinamento e salvar em 'models/best.pt'.")
+            return
+            
+        try:
+            # Carrega fora do lock para não travar o loop de câmera enquanto baixa/processa
+            new_model = YOLO(resolved_path)
+            
+            with self.lock:
+                self.model = new_model
+                self.model_path = resolved_path
+                
+            print(f"[YOLO] Modelo carregado com sucesso: '{resolved_path}'")
+        except Exception as e:
+            print(f"[YOLO] Falha ao alternar para o modelo '{resolved_path}': {e}")
 
     def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource) -> List[Dict[str, Any]]:
         """
         Processa o frame e retorna a lista de objetos estruturados com cor, distância e coordenadas 3D.
         """
+        # Acessa o modelo de forma thread-safe copiando a referência
+        with self.lock:
+            current_model = self.model
+            
+        if current_model is None:
+            return []
+            
         # Detecção de objetos YOLOv8
         # Otimização: se rodando em CPU (sem CUDA), reduz imgsz para 320 para acelerar a inferência
         device = "cpu"
         try:
-            if hasattr(self.model, "device"):
-                device = str(self.model.device)
+            if hasattr(current_model, "device"):
+                device = str(current_model.device)
         except Exception:
             pass
         
         imgsz = 320 if "cpu" in device.lower() else 640
-        results = self.model(color_frame, conf=self.threshold, verbose=False, imgsz=imgsz)
+        results = current_model(color_frame, conf=self.threshold, verbose=False, imgsz=imgsz)
         
         detections = []
         is_sim = hasattr(source, "source_input") # Se tiver "source_input", é a classe FallbackSource (Simulação)
@@ -235,7 +283,7 @@ class YoloEngine(PerceptionEngine):
                 
                 conf = float(box.conf[0].cpu().numpy())
                 cls_id = int(box.cls[0].cpu().numpy())
-                class_name = self.model.names[cls_id]
+                class_name = current_model.names[cls_id]
                 
                 # Coordenadas centrais da caixa
                 cx = x1 + (x2 - x1) // 2

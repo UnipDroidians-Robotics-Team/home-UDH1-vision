@@ -7,9 +7,8 @@ import json
 import threading
 import time
 import os
+from contextlib import asynccontextmanager
 from typing import Set, Dict, Any, Optional
-import cv2
-import numpy as np
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse
@@ -21,46 +20,48 @@ from vision.interfaces import FrameSource
 from vision.realsense_source import RealsenseSource, REALSENSE_AVAILABLE
 from vision.fallback_source import FallbackSource
 from vision.engines import YoloEngine
+from vision import VisionPipeline
 
 # --- CONFIGURAÇÃO OPCIONAL DO ROS 2 ---
+# Verificação de disponibilidade do rclpy (apenas detecta se o módulo existe)
 ROS2_AVAILABLE = False
-ros2_node = None
-ros2_detection_pub = None
-ros2_image_pub = None
+ROS2String: Any = None
+ROS2Image: Any = None
 
 try:
     import rclpy
-    from std_msgs.msg import String
-    from sensor_msgs.msg import Image
-    
-    # Se rclpy não foi inicializado ainda, inicializa
-    if not rclpy.ok():
-        rclpy.init()
-        
-    ros2_node = rclpy.create_node('droidians_cv_bridge')
-    ros2_detection_pub = ros2_node.create_publisher(String, '/droidians/vision/detections', 10)
-    ros2_image_pub = ros2_node.create_publisher(Image, '/droidians/vision/image_raw', 10)
+    from std_msgs.msg import String as ROS2String  # type: ignore
+    from sensor_msgs.msg import Image as ROS2Image    # type: ignore
     ROS2_AVAILABLE = True
-    print("[ROS 2] Inicializado com sucesso em modo Híbrido!")
 except ImportError:
     print("[ROS 2] rclpy não disponível. Executando em modo Standalone puro.")
+    class DummyROS2String:
+        data: str = ""
+    class DummyROS2Image:
+        class DummyHeader:
+            stamp: Any = None
+            frame_id: str = ""
+        header: DummyHeader = DummyHeader()
+        height: int = 0
+        width: int = 0
+        encoding: str = ""
+        is_bigendian: int = 0
+        step: int = 0
+        data: bytes = b""
+    ROS2String = DummyROS2String
+    ROS2Image = DummyROS2Image
 except Exception as e:
-    print(f"[ROS 2] Erro ao carregar integração: {e}")
+    print(f"[ROS 2] Erro ao detectar integração: {e}")
 
-app = FastAPI(title="Droidians RealSense CV Stack")
+# Handles globais do ROS 2 — inicializados apenas no startup da aplicação
+ros2_node: Any = None
+ros2_detection_pub: Any = None
+ros2_image_pub: Any = None
 
-# Caminhos absolutos das pastas do projeto
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-static_dir = os.path.join(BASE_DIR, "static")
-templates_dir = os.path.join(BASE_DIR, "templates")
+# Mensagens ROS 2 pré-alocadas para reutilização (evita criação no hot loop)
+_ros2_det_msg: Any = None
+_ros2_img_msg: Any = None
 
-# Criar pastas caso não existam
-os.makedirs(static_dir, exist_ok=True)
-os.makedirs(templates_dir, exist_ok=True)
-
-# Montar arquivos estáticos e templates
-app.mount("/static", StaticFiles(directory=static_dir), name="static")
-templates = Jinja2Templates(directory=templates_dir)
 
 # --- CONFIGURAÇÃO E ESTADO GLOBAL ---
 class SystemState:
@@ -68,6 +69,7 @@ class SystemState:
         self.input_source_type: str = "auto"  # auto, realsense, webcam, video
         self.video_file_path: str = "video.mp4"
         self.yolo_threshold: float = 0.45
+        self.yolo_model_name: str = "yolov8n.pt"  # yolov8n.pt, yolov8s.pt, yolov8m.pt, custom
         self.enable_yolo: bool = True
         self.enable_face_rec: bool = False
         self.view_mode: str = "rgb"  # rgb, depth, edge, motion
@@ -86,6 +88,16 @@ class SystemState:
         self.websockets: Set[WebSocket] = set()
 
 state = SystemState()
+
+# Caminhos absolutos das pastas do projeto
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+static_dir = os.path.join(BASE_DIR, "static")
+templates_dir = os.path.join(BASE_DIR, "templates")
+
+# Criar pastas caso não existam
+os.makedirs(static_dir, exist_ok=True)
+os.makedirs(templates_dir, exist_ok=True)
+
 
 # --- GERENCIADOR DE CONEXÕES WEBSOCKET ---
 class ConnectionManager:
@@ -127,9 +139,12 @@ def video_processing_loop():
     print("[CORE] Loop de processamento de vídeo iniciado em thread separada.")
     state.is_running = True
     
-    # Inicializa o modelo YOLOv8
+    # Inicializa o pipeline de processamento visual
+    pipeline = VisionPipeline()
+    
+    # Inicializa o modelo YOLOv8 com o modelo selecionado no estado
     try:
-        state.yolo_engine = YoloEngine(threshold=state.yolo_threshold)
+        state.yolo_engine = YoloEngine(model_path=state.yolo_model_name, threshold=state.yolo_threshold)
     except Exception as e:
         print(f"[CORE] Erro fatal ao carregar YOLO: {e}")
         state.is_running = False
@@ -139,16 +154,27 @@ def video_processing_loop():
     fps_time = time.time()
     frame_count = 0
     fps = 0.0
-    prev_gray = None  # Frame anterior para cálculo de movimento
 
     while state.is_running:
         with state.lock:
             current_source_type = state.input_source_type
             current_threshold = state.yolo_threshold
+            current_yolo_model = state.yolo_model_name
             
         # Atualiza o limiar do YOLO se foi alterado
         if state.yolo_engine.threshold != current_threshold:
             state.yolo_engine.threshold = current_threshold
+            
+        # Atualiza o modelo do YOLO se foi alterado em tempo de execução
+        engine_model = getattr(state.yolo_engine, "model_path", "")
+        target_model = current_yolo_model
+        if target_model == "custom":
+            target_model = os.path.join("models", "best.pt")
+        elif not os.path.isabs(target_model) and not "/" in target_model and not "\\" in target_model:
+            target_model = os.path.join("models", target_model)
+            
+        if os.path.normpath(engine_model) != os.path.normpath(target_model):
+            state.yolo_engine.change_model(current_yolo_model)
             
         # Verifica se o dispositivo de entrada mudou
         if current_source_type != last_source_type:
@@ -195,6 +221,14 @@ def video_processing_loop():
                 state.is_realsense_active = False
             elif current_source_type == "video":
                 state.active_source = FallbackSource(source_input=state.video_file_path)
+                state.is_realsense_active = False
+            elif current_source_type == "screen":
+                try:
+                    from vision.screen_source import ScreenSource
+                    state.active_source = ScreenSource()
+                except Exception as e:
+                    print(f"[CORE] Falha ao iniciar ScreenSource: {e}")
+                    state.active_source = FallbackSource(source_input=0)
                 state.is_realsense_active = False
             else:
                 # Fallback genérico caso tudo falhe
@@ -269,79 +303,45 @@ def video_processing_loop():
         }
 
         try:
-            # Compressão e codificação seletiva: economiza CPU e banda de rede
-            if current_view_mode == "rgb":
-                _, color_jpg = cv2.imencode('.jpg', annotated_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-                color_base64 = base64.b64encode(color_jpg).decode('utf-8')
-                payload["color_frame"] = "data:image/jpeg;base64," + color_base64
-                
-            elif current_view_mode == "depth":
-                depth_colormap = state.active_source.get_depth_colormap()
-                if depth_colormap is None:
-                    depth_colormap = np.zeros_like(color_frame)
-                _, depth_jpg = cv2.imencode('.jpg', depth_colormap, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-                depth_base64 = base64.b64encode(depth_jpg).decode('utf-8')
-                payload["depth_frame"] = "data:image/jpeg;base64," + depth_base64
-                
-            elif current_view_mode == "edge":
-                gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
-                blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-                edges = cv2.Canny(blurred, 40, 120)
-                edge_bgr = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
-                edge_bgr[edges > 0] = [255, 220, 0]  # Âmbar neon
-                _, edge_jpg = cv2.imencode('.jpg', edge_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-                edge_base64 = base64.b64encode(edge_jpg).decode('utf-8')
-                payload["edge_frame"] = "data:image/jpeg;base64," + edge_base64
-                
-            elif current_view_mode == "motion":
-                gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
-                if prev_gray is not None:
-                    diff = cv2.absdiff(prev_gray, gray)
-                    _, motion_mask = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
-                    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-                    motion_mask = cv2.dilate(motion_mask, kernel, iterations=2)
-                    motion_bgr = np.zeros_like(color_frame)
-                    motion_bgr[motion_mask > 0] = [226, 43, 138]  # Magenta neon
-                    motion_overlay = cv2.addWeighted(color_frame, 0.25, motion_bgr, 0.85, 0)
-                else:
-                    motion_overlay = np.zeros_like(color_frame)
-                _, motion_jpg = cv2.imencode('.jpg', motion_overlay, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-                motion_base64 = base64.b64encode(motion_jpg).decode('utf-8')
-                payload["motion_frame"] = "data:image/jpeg;base64," + motion_base64
-
-            # Atualiza prev_gray de forma rápida para futura detecção de movimento
-            prev_gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
+            # Processa e codifica a imagem de visualização encapsulada no pipeline
+            frame_base64 = pipeline.process_view(
+                current_view_mode, 
+                color_frame, 
+                depth_frame, 
+                state.active_source, 
+                annotated_frame
+            )
+            key_name = "color" if current_view_mode == "rgb" else current_view_mode
+            payload[f"{key_name}_frame"] = frame_base64
 
             # Enviar dados para os clientes conectados
-            asyncio.run_coroutine_threadsafe(
-                manager.broadcast_json(payload), 
-                main_loop
-            )
+            if main_loop is not None:
+                asyncio.run_coroutine_threadsafe(
+                    manager.broadcast_json(payload), 
+                    main_loop
+                )
             
             # Publicação nos tópicos do ROS 2 se disponível
+            # (mensagens pré-alocadas fora do loop para reduzir pressão no GC)
             if ROS2_AVAILABLE and ros2_node is not None:
                 try:
-                    if ros2_detection_pub is not None:
-                        from std_msgs.msg import String
-                        det_msg = String()
-                        det_msg.data = json.dumps(detections)
-                        ros2_detection_pub.publish(det_msg)
+                    if ros2_detection_pub is not None and _ros2_det_msg is not None:
+                        _ros2_det_msg.data = json.dumps(detections)
+                        ros2_detection_pub.publish(_ros2_det_msg)
                         
-                    if ros2_image_pub is not None and annotated_frame is not None:
-                        from sensor_msgs.msg import Image
+                    if ros2_image_pub is not None and annotated_frame is not None and _ros2_img_msg is not None:
                         stamp = ros2_node.get_clock().now().to_msg()
-                        img_msg = Image()
-                        img_msg.header.stamp = stamp
-                        img_msg.header.frame_id = "camera_color_optical_frame"
-                        img_msg.height = annotated_frame.shape[0]
-                        img_msg.width = annotated_frame.shape[1]
-                        img_msg.encoding = "bgr8"
-                        img_msg.is_bigendian = 0
-                        img_msg.step = annotated_frame.shape[1] * 3
-                        img_msg.data = annotated_frame.tobytes()
-                        ros2_image_pub.publish(img_msg)
-                except Exception as ros_err:
-                    pass
+                        _ros2_img_msg.header.stamp = stamp
+                        _ros2_img_msg.header.frame_id = "camera_color_optical_frame"
+                        _ros2_img_msg.height = annotated_frame.shape[0]
+                        _ros2_img_msg.width = annotated_frame.shape[1]
+                        _ros2_img_msg.encoding = "bgr8"
+                        _ros2_img_msg.is_bigendian = 0
+                        _ros2_img_msg.step = annotated_frame.shape[1] * 3
+                        _ros2_img_msg.data = annotated_frame.tobytes()
+                        ros2_image_pub.publish(_ros2_img_msg)
+                except Exception:
+                    pass  # Nunca travar o loop principal por erro de ROS
             
         except Exception as e:
             print(f"[CORE] Erro de compressão/transmissão: {e}")
@@ -352,6 +352,70 @@ def video_processing_loop():
         time.sleep(sleep_time)
 
     print("[CORE] Loop de processamento de vídeo finalizado.")
+
+
+# --- EVENTOS DE INICIALIZAÇÃO E SHUTDOWN (Lifespan) ---
+
+main_loop: Optional[asyncio.AbstractEventLoop] = None
+
+@asynccontextmanager
+async def lifespan(app):
+    """Gerenciador de ciclo de vida da aplicação FastAPI (substitui @app.on_event)."""
+    global main_loop, ros2_node, ros2_detection_pub, ros2_image_pub
+    global _ros2_det_msg, _ros2_img_msg
+    
+    # ——— STARTUP ———
+    main_loop = asyncio.get_event_loop()
+    
+    # Inicializa ROS 2 de forma segura (apenas no startup, nunca no escopo do módulo)
+    if ROS2_AVAILABLE:
+        try:
+            if not rclpy.ok():
+                rclpy.init()
+            ros2_node = rclpy.create_node('droidians_cv_bridge')
+            ros2_detection_pub = ros2_node.create_publisher(ROS2String, '/droidians/vision/detections', 10)
+            ros2_image_pub = ros2_node.create_publisher(ROS2Image, '/droidians/vision/image_raw', 10)
+            # Pré-alocar mensagens reutilizáveis
+            _ros2_det_msg = ROS2String()
+            _ros2_img_msg = ROS2Image()
+            print("[ROS 2] Inicializado com sucesso em modo Híbrido!")
+        except Exception as e:
+            print(f"[ROS 2] Erro ao inicializar integração no startup: {e}")
+    
+    # Inicia a thread de processamento de visão
+    state.thread = threading.Thread(target=video_processing_loop, daemon=True)
+    state.thread.start()
+    print("[SYS] Servidor iniciado e thread de visão ativada.")
+    
+    yield  # ——— APLICAÇÃO RODANDO ———
+    
+    # ——— SHUTDOWN ———
+    state.is_running = False
+    if state.thread:
+        state.thread.join(timeout=2.0)
+    if state.active_source:
+        state.active_source.release()
+        
+    # Finalizar ROS 2 se inicializado
+    if ROS2_AVAILABLE:
+        try:
+            if ros2_node:
+                ros2_node.destroy_node()
+                ros2_node = None
+            if rclpy.ok():
+                rclpy.shutdown()
+        except Exception:
+            pass
+            
+    print("[SYS] Servidor desligado e recursos limpos.")
+
+
+# Criar a aplicação FastAPI com lifespan (padrão moderno, sem deprecation warnings)
+app = FastAPI(title="Droidians RealSense CV Stack", lifespan=lifespan)
+
+# Montar arquivos estáticos e templates
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
+templates = Jinja2Templates(directory=templates_dir)
 
 
 # --- ENDPOINTS HTTP ---
@@ -383,6 +447,8 @@ async def websocket_endpoint(websocket: WebSocket):
                         state.input_source_type = str(cmd["source"])
                     if "enable_yolo" in cmd:
                         state.enable_yolo = bool(cmd["enable_yolo"])
+                    if "yolo_model" in cmd:
+                        state.yolo_model_name = str(cmd["yolo_model"])
                     if "enable_face_rec" in cmd:
                         state.enable_face_rec = bool(cmd["enable_face_rec"])
                     if "view_mode" in cmd:
@@ -394,45 +460,6 @@ async def websocket_endpoint(websocket: WebSocket):
     except Exception as e:
         print(f"[WS] Erro na conexão: {e}")
         manager.disconnect(websocket)
-
-
-# --- EVENTOS DE INICIALIZAÇÃO E SHUTDOWN ---
-
-main_loop = None
-
-@app.on_event("startup")
-def startup_event():
-    """Inicia a thread de processamento ao ligar o servidor FastAPI."""
-    global main_loop
-    main_loop = asyncio.get_event_loop()
-    
-    # Inicia a thread de processamento de visão
-    state.thread = threading.Thread(target=video_processing_loop, daemon=True)
-    state.thread.start()
-    print("[SYS] Servidor iniciado e thread de visão ativada.")
-
-@app.on_event("shutdown")
-def shutdown_event():
-    """Libera os recursos de captura de imagem e encerra a thread ao desligar o servidor."""
-    state.is_running = False
-    if state.thread:
-        state.thread.join(timeout=2.0)
-    if state.active_source:
-        state.active_source.release()
-        
-    # Finalizar ROS 2 se inicializado
-    global ROS2_AVAILABLE, ros2_node
-    if ROS2_AVAILABLE:
-        try:
-            if ros2_node:
-                ros2_node.destroy_node()
-            import rclpy
-            if rclpy.ok():
-                rclpy.shutdown()
-        except Exception:
-            pass
-            
-    print("[SYS] Servidor desligado e recursos limpos.")
 
 
 if __name__ == "__main__":

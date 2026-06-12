@@ -34,6 +34,7 @@
 
         <!-- MAIN LAYOUT -->
         <main class="app-main-grid">
+            <div class="left-column-container">
                 <!-- STREAMS GRID (LEFT COLUMN) -->
                 <section class="streams-section card">
                     <div class="card-header">
@@ -45,7 +46,7 @@
                         <div class="stream-box" id="main-stream-box">
                             <div class="stream-title">
                                 <span class="stream-icon" id="main-stream-icon">📷</span>
-                                <h3 id="main-stream-title-text">Stream Colorido (RGB) + Bounding Boxes</h3>
+                                <h3 id="main-stream-title-text">Stream Colorido (RGB)</h3>
                                 <span class="stream-badge badge-cyan" id="main-stream-badge">OpenCV</span>
                             </div>
                             <div class="canvas-wrapper">
@@ -92,7 +93,9 @@
                         </div>
                     </div>
                 </section>
+            </div>
 
+            <div class="sidebar-container">
                 <!-- CONTROLS CARD -->
                 <section class="controls-card card">
                     <div class="card-header">
@@ -108,7 +111,6 @@
                                     <option value="auto">Auto-Detectar RealSense D457</option>
                                     <option value="realsense">Forçar Intel RealSense D457</option>
                                     <option value="webcam">Webcam Padrão (USB)</option>
-                                    <option value="video">Vídeo de Simulação (video.mp4)</option>
                                 </select>
                             </div>
                         </div>
@@ -123,6 +125,19 @@
                                 <input type="checkbox" id="yolo-toggle-checkbox" checked aria-label="Ativar Detecção de Objetos (YOLOv8)">
                                 <span class="slider round"></span>
                             </label>
+                        </div>
+
+                        <!-- YOLO MODEL SELECT -->
+                        <div class="control-group" id="yolo-model-group">
+                            <label for="yolo-model-select" class="control-label">Modelo YOLOv8 (Pesos)</label>
+                            <div class="select-wrapper">
+                                <select id="yolo-model-select">
+                                    <option value="yolov8n.pt" selected>YOLOv8 Nano (Rápido - 3.2M)</option>
+                                    <option value="yolov8s.pt">YOLOv8 Small (Equilibrado - 11.2M)</option>
+                                    <option value="yolov8m.pt">YOLOv8 Medium (Alta Acurácia - 25.9M)</option>
+                                    <option value="custom">Modelo Personalizado (best.pt)</option>
+                                </select>
+                            </div>
                         </div>
 
                         <!-- FACE RECOGNITION SWITCH -->
@@ -199,8 +214,9 @@
                         </table>
                     </div>
                 </section>
+            </div>
         </main>
     </div>
-    <script src="/static/app.js"></script>
+    <script src="/static/app.js?v=2"></script>
 </body>
 </html>

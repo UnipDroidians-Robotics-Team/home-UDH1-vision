@@ -190,7 +190,84 @@ def check_dependencies() -> bool:
         return False
     try:
         result = subprocess.run([sys.executable, env_script], capture_output=False)
-        return result.returncode == 0
+        if result.returncode == 0:
+            return True
+        elif result.returncode == 2:
+            print("\n[DESEMPENHO] Foi detectado que seu sistema possui uma GPU NVIDIA dedicada,")
+            print("             mas o PyTorch esta instalado na versao CPU (sem suporte CUDA).")
+            if not sys.stdin.isatty():
+                print("[INFO] Console nao interativo. Mantendo execucao em CPU.")
+                return True
+                
+            try:
+                print("\nDeseja instalar automaticamente a versao do PyTorch com suporte a GPU (CUDA)?")
+                print("Isso acelerara a deteccao YOLO em ate 20x, usando o desempenho da GPU + CPU.")
+                resp = input("Instalar agora? [S/N]: ").strip().lower()
+                if resp in ['s', 'sim', 'y', 'yes', '']:
+                    print("\n[INIT] Instalando PyTorch + CUDA 12.1...")
+                    print("[INFO] Esta operacao pode levar alguns minutos. Aguarde...")
+                    
+                    pip_cmd = [
+                        sys.executable, "-m", "pip", "install", 
+                        "torch==2.2.2", "torchvision==0.17.2", 
+                        "--index-url", "https://download.pytorch.org/whl/cu121", 
+                        "--force-reinstall"
+                    ]
+                    install_res = subprocess.run(pip_cmd, capture_output=False)
+                    if install_res.returncode == 0:
+                        print("[OK] PyTorch com suporte a GPU (CUDA) instalado com sucesso!")
+                        print("[INFO] Re-executando validacao de dependencias...")
+                        recheck_res = subprocess.run([sys.executable, env_script], capture_output=False)
+                        return recheck_res.returncode == 0
+                    else:
+                        print("[AVISO] Falha ao instalar versao CUDA do PyTorch. Continuando com CPU...")
+                        return True
+                else:
+                    print("[INFO] Continuando com a execucao em CPU...")
+                    return True
+            except Exception as e:
+                print(f"[AVISO] Erro ao obter input ou instalar: {e}")
+                print("[INFO] Continuando com a execucao em CPU...")
+                return True
+        elif result.returncode == 3:
+            print("\n[CONFLITO] Foi detectada uma incompatibilidade entre as versoes do NumPy e PyTorch.")
+            print("           Geralmente, isso ocorre quando o NumPy 2.x esta instalado com uma versao antiga do PyTorch.")
+            if not sys.stdin.isatty():
+                print("[INFO] Console nao interativo. Nao e possivel corrigir automaticamente.")
+                return False
+                
+            try:
+                print("\nDeseja instalar automaticamente uma versao compativel do NumPy (numpy<2)?")
+                resp = input("Corrigir agora? [S/N]: ").strip().lower()
+                if resp in ['s', 'sim', 'y', 'yes', '']:
+                    # Liberar porta 8000 para evitar arquivos travados
+                    if is_port_in_use(HOST, PORT):
+                        print(f"[INFO] Liberando porta {PORT} para destravar arquivos do NumPy...")
+                        kill_port(PORT)
+                        time.sleep(1.0)
+                        
+                    print("\n[INIT] Instalando NumPy compativel (numpy<2)...")
+                    pip_cmd = [
+                        sys.executable, "-m", "pip", "install", 
+                        "numpy<2", "--force-reinstall", "--no-cache-dir"
+                    ]
+                    install_res = subprocess.run(pip_cmd, capture_output=False)
+                    if install_res.returncode == 0:
+                        print("[OK] NumPy compativel instalado com sucesso!")
+                        print("[INFO] Re-executando validacao de dependencias...")
+                        recheck_res = subprocess.run([sys.executable, env_script], capture_output=False)
+                        return recheck_res.returncode == 0
+                    else:
+                        print("[AVISO] Falha ao instalar versao compativel do NumPy.")
+                        return False
+                else:
+                    print("[INFO] Downgrade cancelado. A execucao nao podera continuar sem a interoperabilidade NumPy-PyTorch.")
+                    return False
+            except Exception as e:
+                print(f"[AVISO] Erro ao obter input ou instalar: {e}")
+                return False
+        else:
+            return False
     except Exception as e:
         print(f"[ERRO] Falha ao validar dependencias: {e}")
         return False
@@ -259,8 +336,63 @@ def start_server() -> None:
 # Entry-point
 # ---------------------------------------------------------------------------
 
+def clean_temp_files() -> None:
+    # Remove pasta acidental se criada por erro de digitação de caminho
+    import shutil
+    if os.path.exists(" .planning"):
+        try:
+            shutil.rmtree(" .planning")
+        except Exception:
+            pass
+
+    temp_files = [
+        "cuda_check.py",
+        "cuda_check_run_out.txt",
+        "cuda_check_out.txt",
+        "cwd_check.txt",
+        "dump_info.py",
+        "echo_ascii.txt",
+        "echo_out.txt",
+        "nvidia_out.txt",
+        "pip_list.txt",
+        "process_list.txt",
+        "python_path.txt",
+        "test_env_ascii.txt",
+    ]
+    cleaned = False
+    for filename in temp_files:
+        if os.path.exists(filename):
+            try:
+                os.remove(filename)
+                cleaned = True
+            except Exception:
+                pass
+    if cleaned:
+        print("[SYS] Arquivos temporarios de diagnostico limpos do diretorio raiz.")
+
+def organize_models() -> None:
+    models_dir = "models"
+    os.makedirs(models_dir, exist_ok=True)
+    yolo_weights = ["yolov8n.pt", "yolov8s.pt", "yolov8m.pt"]
+    moved = False
+    for filename in yolo_weights:
+        if os.path.exists(filename):
+            dest = os.path.join(models_dir, filename)
+            try:
+                if os.path.exists(dest):
+                    os.remove(filename)
+                else:
+                    os.rename(filename, dest)
+                moved = True
+            except Exception:
+                pass
+    if moved:
+        print("[SYS] Arquivos de pesos YOLO movidos para a pasta 'models/'.")
+
 if __name__ == "__main__":
     try:
+        clean_temp_files()
+        organize_models()
         if check_dependencies():
             start_server()
         else:

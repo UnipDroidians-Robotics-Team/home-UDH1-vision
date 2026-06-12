@@ -125,6 +125,6 @@ python start_test.py
 
 Para instruções aprofundadas, consulte a pasta [`docs/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs):
 
-- 📄 [Manual de Instalação e Execução](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_EXECUCAO.md)
-- 📄 [Manual Prático de Operação](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_PRATICO.md)
-- 📄 [Manual Técnico de Arquitetura](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_TECNICO.md)
+* 📄 [Manual Prático de Instalação, Execução e Operação](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_PRATICO.md)
+* 📄 [Manual Técnico de Arquitetura](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_TECNICO.md)
+

@@ -215,9 +215,9 @@ body {
     gap: 20px;
 }
 
-/* O card de streams cresce para preencher o espaço vertical disponível */
+/* O card de streams se ajusta a altura natural do feed */
 .streams-section.card {
-    height: 100%;
+    height: auto;
 }
 
 .card:hover {
@@ -260,6 +260,7 @@ body {
     flex-direction: column;
     gap: 12px;
     min-height: 0;  /* Permite que o flex-child encolha corretamente */
+    flex: 1;
 }
 
 .stream-title {
@@ -345,14 +346,13 @@ body {
     border-radius: var(--radius-md);
     overflow: hidden;
     border: 1px solid var(--border-color);
-    min-height: 220px;
-    max-height: 60vh;
-    flex: 1;
     background-color: #050608;
     box-shadow: inset 0 0 20px rgba(0,0,0,0.8);
     display: flex;
     justify-content: center;
     align-items: center;
+    width: 100%;
+    aspect-ratio: 640 / 488; /* Aumenta a altura proporcional em exatamente 8px para evitar cortes no feed */
 }
 
 /* Restrições de altura baseadas no layout dinâmico dos feeds */
@@ -371,7 +371,7 @@ body {
 .video-feed {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     display: block;
     transition: var(--transition-smooth);
 }
@@ -934,3 +934,4 @@ input:checked + .slider:before {
 .panel-section-title.mt-16 {
     margin-top: 16px;
 }
+

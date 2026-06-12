@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import os
+import sys
+import shutil
+
+def print_banner():
+    print("=" * 70)
+    print("   DROIDIANS REAL CV - TREINAMENTO LOCAL PERSONALIZADO (YOLOv8)")
+    print("=" * 70)
+    print("Este script ira treinar um modelo de visao computacional personalizado")
+    print("usando as imagens e anotacoes salvas na pasta 'datasets/custom_dataset/'.")
+    print("=" * 70)
+
+def main():
+    print_banner()
+    
+    # 1. Verificar dependências necessárias
+    print("[1/3] Verificando dependencias instaladas...")
+    try:
+        import ultralytics
+        from ultralytics import YOLO
+        print("  - Ultralytics (YOLO) ok!")
+    except ImportError:
+        print("[ERRO] A biblioteca 'ultralytics' nao esta instalada.")
+        print("Instale usando: pip install ultralytics")
+        sys.exit(1)
+        
+    print("-" * 70)
+    
+    # 2. Configurar parâmetros do treinamento
+    print("[2/3] Configurando parametros de treinamento...")
+    try:
+        epochs = int(input("Digite a quantidade de epocas de treino (padrao: 50): ").strip() or "50")
+        imgsz = int(input("Digite o tamanho da imagem de entrada (padrao: 640): ").strip() or "640")
+        batch = input("Digite o tamanho do batch (padrao: -1 - auto adaptativo): ").strip() or "-1"
+        try:
+            batch = int(batch)
+        except ValueError:
+            batch = -1
+    except ValueError:
+        print("[ERRO] Parametros invalidos, usando valores padrao.")
+        epochs = 50
+        imgsz = 640
+        batch = -1
+
+    # Verificar caminhos do dataset
+    yaml_path = os.path.abspath(os.path.join("datasets", "custom_dataset.yaml"))
+    if not os.path.exists(yaml_path):
+        print(f"[ERRO] Arquivo de configuracao do dataset nao encontrado em: {yaml_path}")
+        sys.exit(1)
+
+    print("-" * 70)
+    
+    # 3. Iniciar o Treinamento YOLOv8
+    print("[3/3] Inicializando treinamento do YOLOv8...")
+    print(f"Treinando por {epochs} epocas a {imgsz}px...")
+    
+    try:
+        # Carrega o modelo YOLOv8 Nano base da pasta models/
+        base_model_path = os.path.join("models", "yolov8n.pt")
+        if not os.path.exists(base_model_path):
+            print("[INFO] Pesos base 'yolov8n.pt' nao encontrados em 'models/'. Baixando...")
+            # Ultralytics baixa no CWD por padrão se passarmos apenas o nome
+            # Mas vamos rodar e depois mover para manter limpo
+            model = YOLO("yolov8n.pt")
+            if os.path.exists("yolov8n.pt"):
+                os.makedirs("models", exist_ok=True)
+                shutil.move("yolov8n.pt", base_model_path)
+            model = YOLO(base_model_path)
+        else:
+            model = YOLO(base_model_path)
+        
+        # Auto-detectar aceleração por GPU (CUDA) se disponível
+        import torch
+        train_device = 0 if torch.cuda.is_available() else "cpu"
+        print(f"[YOLO] Dispositivo de treinamento: {train_device} "
+              f"({'GPU NVIDIA' if train_device == 0 else 'CPU'})")
+        
+        # Executa o treino
+        results = model.train(
+            data=yaml_path,
+            epochs=epochs,
+            imgsz=imgsz,
+            batch=batch,
+            workers=2,     # otimizado para windows
+            device=train_device
+        )
+        
+        print("\n" + "=" * 70)
+        print("[TREINO CONCLUIDO] Processo de treinamento finalizado!")
+        
+        # Encontra o caminho dos pesos gerados
+        save_dir = getattr(results, "save_dir", None)
+        if save_dir and os.path.exists(save_dir):
+            best_weights_src = os.path.join(save_dir, "weights", "best.pt")
+        else:
+            best_weights_src = os.path.join("runs", "detect", "train", "weights", "best.pt")
+            if not os.path.exists(best_weights_src):
+                runs_detect = os.path.join("runs", "detect")
+                if os.path.exists(runs_detect):
+                    dirs = [os.path.join(runs_detect, d) for d in os.listdir(runs_detect) if d.startswith("train")]
+                    dirs.sort(key=os.path.getmtime)
+                    if dirs:
+                        best_weights_src = os.path.join(dirs[-1], "weights", "best.pt")
+
+        if os.path.exists(best_weights_src):
+            # Copiar os pesos para o diretório models/ do projeto
+            dest_dir = "models"
+            os.makedirs(dest_dir, exist_ok=True)
+            dest_path = os.path.join(dest_dir, "best.pt")
+            
+            shutil.copy(best_weights_src, dest_path)
+            print(f"[SUCESSO] Pesos copiados para: '{dest_path}'")
+            print("=" * 70)
+            print("Para testar no dashboard, inicie o stack usando: python start_test.py")
+            print("E selecione a opcao 'Modelo Personalizado (best.pt)' no painel!")
+            print("=" * 70)
+        else:
+            print(f"[AVISO] Nao encontramos os pesos gerados em: {best_weights_src}")
+            print("Por favor, localize o arquivo 'best.pt' na pasta 'runs/detect/'")
+            print("e copie-o manualmente para a pasta 'models/' com o nome 'best.pt'")
+            
+    except Exception as e:
+        print(f"[ERRO] Falha durante o treinamento do modelo: {e}")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

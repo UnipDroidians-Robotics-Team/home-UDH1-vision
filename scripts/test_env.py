@@ -27,13 +27,51 @@ def verify_environment():
         all_ok = False
         
     # 3. Verificar PyTorch
+    gpu_but_cpu_torch = False
+    numpy_pytorch_broken = False
     try:
         import torch
+        # Testar interoperabilidade NumPy-PyTorch para detectar incompatibilidade de versões (ex: NumPy 2.x com PyTorch antigo)
+        try:
+            _ = torch.zeros(1).numpy()
+        except RuntimeError as re:
+            if "Numpy is not available" in str(re):
+                print(f"     [FALHA] Interoperabilidade PyTorch-NumPy quebrada: {re}")
+                print("             Isso ocorre quando a versão do NumPy instalada é incompatível com o PyTorch.")
+                numpy_pytorch_broken = True
+                raise ImportError("Interoperabilidade PyTorch-NumPy quebrada.") from re
+                
         cuda_ok = torch.cuda.is_available()
         print(f"[OK] PyTorch carregado. Versão: {torch.__version__}")
         print(f"     Aceleração CUDA (GPU): {'Disponível (Execução ultrarápida)' if cuda_ok else 'Indisponível (Execução em CPU)'}")
         if cuda_ok:
             print(f"     GPU ativa: {torch.cuda.get_device_name(0)}")
+        else:
+            # Verificar se há uma GPU NVIDIA instalada no sistema
+            import shutil
+            import subprocess
+            has_nvidia_gpu = False
+            if shutil.which("nvidia-smi") is not None:
+                has_nvidia_gpu = True
+            else:
+                try:
+                    res = subprocess.run(["nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=True)
+                    if res.returncode == 0:
+                        has_nvidia_gpu = True
+                except Exception:
+                    pass
+            
+            if not has_nvidia_gpu and sys.platform == "win32":
+                try:
+                    res = subprocess.run(["wmic", "path", "win32_VideoController", "get", "name"], capture_output=True, text=True)
+                    if "nvidia" in res.stdout.lower():
+                        has_nvidia_gpu = True
+                except Exception:
+                    pass
+                    
+            if has_nvidia_gpu:
+                print("     [AVISO] Detectamos uma GPU NVIDIA no sistema, mas o PyTorch instalado não possui suporte a CUDA.")
+                gpu_but_cpu_torch = True
     except ImportError as e:
         print(f"[FALHA] PyTorch não instalado: {e}")
         all_ok = False
@@ -66,12 +104,20 @@ def verify_environment():
 
     print("==================================================")
     if all_ok:
-        print("Resultado: AMBIENTE INTEGRADO COM SUCESSO!")
-        print("Para iniciar o servidor, execute: python src/main.py")
-        sys.exit(0)
+        if gpu_but_cpu_torch:
+            print("Resultado: AMBIENTE OK, MAS A GPU NVIDIA NÃO ESTÁ SENDO UTILIZADA PELO PYTORCH.")
+            sys.exit(2)
+        else:
+            print("Resultado: AMBIENTE INTEGRADO COM SUCESSO!")
+            print("Para iniciar o servidor, execute: python src/main.py")
+            sys.exit(0)
     else:
-        print("Resultado: FALTAM DEPENDÊNCIAS ESSENCIAIS. Verifique o arquivo requirements.txt.")
-        sys.exit(1)
+        if numpy_pytorch_broken:
+            print("Resultado: INTEROPERABILIDADE PYTORCH-NUMPY QUEBRADA.")
+            sys.exit(3)
+        else:
+            print("Resultado: FALTAM DEPENDÊNCIAS ESSENCIAIS. Verifique o arquivo requirements.txt.")
+            sys.exit(1)
 
 if __name__ == "__main__":
     verify_environment()
