@@ -25,24 +25,26 @@ Módulo de Visão Computacional Standalone de alta fidelidade desenvolvido para 
 ---
 
 ## 📂 Organização do Repositório
-
+ 
 ```text
 Computer_Vision_Unip_Droidians/
 ├── .planning/             # Planos de desenvolvimento e metas GSD
+├── datasets/              # Estrutura local para treinamento personalizado
 ├── docs/                  # Manuais técnicos, práticos e de execução
-├── scripts/               # Scripts de validação e ferramentas auxiliares
-│   ├── test_env.py        # Validador de integridade das bibliotecas
-│   └── train_custom.py    # Script de treinamento da rede personalizada
-├── src/                   # Pacote principal e metadados ROS 2
-│   ├── package.xml        # Manifesto do pacote ROS 2
-│   ├── setup.py           # Script de instalação do pacote ROS 2
-│   ├── setup.cfg          # Configuração de scripts de execução
-│   ├── main.py            # Servidor HTTP/WebSocket FastAPI
-│   ├── templates/         # Interface visual (HTML)
-│   ├── static/            # Estilos, scripts JS e banco co-facial
-│   └── vision/            # Core de visão e nó ROS 2 Humble
+├── models/                # Pasta central de pesos (.pt) do YOLOv8
+├── scripts/               # Scripts de validação e treinamento
+│   ├── test_env.py        # Validador de integridade das dependências
+│   ├── train_custom.py    # Script de treinamento via Roboflow (nuvem)
+│   └── train_local.py     # Script de treinamento local (com CUDA/RTX GPU)
+├── src/                   # Código fonte e pacote ROS 2
+│   ├── main.py            # Servidor FastAPI e WebSocket (decolplado de CV)
+│   ├── templates/         # Dashboard visual (HTML)
+│   ├── static/            # CSS premium, JS client e banco de conhecidos
+│   └── vision/            # Core de processamento de imagem e nó ROS 2
 ├── README.md              # Este manual geral
-└── start_test.py          # Script único de validação e início
+├── start_test.py          # Validador e inicializador do Dashboard
+├── start_train.py         # Orquestrador interativo de treinos YOLOv8
+└── start_robot.py         # Orquestrador de testes e execução no robô
 ```
 
 ---
@@ -68,15 +70,35 @@ Computer_Vision_Unip_Droidians/
    Cole fotos frontais nítidas dos integrantes da equipe na pasta [`src/static/known_faces/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/static/known_faces/) salvando como `nome.jpg`.
 
 5. **Execute a aplicação com um único comando**:
-
+ 
    ```powershell
    python start_test.py
    ```
-
+ 
 6. Abra seu navegador em: **`http://127.0.0.1:8000`**
-
+ 
 ---
 
+## 🎮 Roteadores e Inicializadores (Scripts da Raiz)
+
+Para facilitar o desenvolvimento, fornecemos três scripts de entrada interativos no diretório raiz:
+
+* **[`start_test.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/start_test.py) (Dashboard / Simulação)**:
+  - Valida dependências, recupera automaticamente problemas de incompatibilidade NumPy/PyTorch destravando portas de rede, e inicia o Dashboard local (abrirá automaticamente o navegador em `http://127.0.0.1:8000`).
+* **[`start_train.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/start_train.py) (Assistente de Treinamento YOLOv8)**:
+  - Verifica se a aceleração CUDA está ativa no PyTorch (mostra placa dedicada NVIDIA ativa como a RTX 4060).
+  - Menu CLI para escolher entre **Treino Local** (imagens salvas em `datasets/custom_dataset/`) ou **Treino via Roboflow** (nuvem).
+  - Limpa logs de rascunhos e organiza automaticamente os pesos gerados (`best.pt`) dentro da pasta `models/`.
+* **[`start_robot.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/start_robot.py) (Execução e Integração no Robô)**:
+  - Analisa se o ambiente do ROS 2 está disponível (`rclpy`).
+  - Se rodar em máquina de desenvolvimento sem ROS 2 (Windows), fornece um tutorial passo a passo formatado de sourcing e compilação do colcon no Ubuntu.
+  - Se rodar no robô com ROS 2 ativo:
+    - **Opção 1**: Executar Nó Standalone headless (sem dashboard para economizar CPU no computador embarcado do robô).
+    - **Opção 2**: Executar Ponte Híbrida (FastAPI Dashboard + Tópicos ROS 2).
+    - **Opção 3**: Ajustar parâmetros dinâmicos de visão via CLI.
+
+---
+ 
 ## 🤖 Integração com ROS 2 Humble (Linux / WSL2)
 
 O repositório é estruturado como um pacote nativo do ROS 2 (`ament_python`), permitindo sua compilação em workspaces como o `colcon`.

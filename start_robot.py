@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Orquestrador de Integração com o Robô - Droidians Computer Vision Suite
+-----------------------------------------------------------------------
+Este script gerencia o ciclo de execução do sistema de visão computacional em
+um robô físico integrado ao ecossistema ROS 2 Humble.
+Ele valida a presença da biblioteca ROS 2 'rclpy', fornece tutoriais guiados
+para depuração ou instalação em Windows/Linux e oferece menus para execução
+em modo headless (apenas o nó ROS 2) ou modo híbrido (servidor web + ROS 2).
+"""
+
 import os
 import sys
 import socket
@@ -11,15 +21,17 @@ import time
 
 HOST = "127.0.0.1"
 PORT = 8000
-_active_proc = None
+_active_proc = None # Guarda referência do subprocesso em execução (FastAPI ou nó ROS 2)
 
 def clear_terminal():
+    """Limpa a tela do terminal de acordo com a plataforma (Windows ou Linux/macOS)."""
     if sys.platform == "win32":
         os.system("cls")
     else:
         os.system("clear")
 
 def print_banner():
+    """Exibe um cabeçalho gráfico estilizado no console indicando a inicialização do módulo do Robô."""
     print("======================================================================")
     print("   DROIDIANS REAL CV - INTEGRACAO E EXECUCAO NO ROBO (ROS 2)")
     print("======================================================================")
@@ -28,11 +40,17 @@ def print_banner():
     print("======================================================================\n")
 
 def is_port_in_use(host: str, port: int) -> bool:
+    """Verifica de forma assíncrona se uma determinada porta TCP está em uso."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
         return s.connect_ex((host, port)) == 0
 
 def kill_port(port: int):
+    """
+    Libera a porta de rede informada matando os processos associados.
+    Suporta Windows (netstat/taskkill) e Linux/macOS (fuser/lsof).
+    Isso é vital para destravar portas ocupadas por servidores órfãos.
+    """
     if sys.platform == "win32":
         try:
             result = subprocess.run(["netstat", "-ano"], capture_output=True, text=True)
@@ -55,11 +73,17 @@ def kill_port(port: int):
                 pass
 
 def shutdown_active_process():
+    """
+    Encerra o processo ativo (`_active_proc`) de forma limpa, tentando enviar
+    um sinal SIGTERM/taskkill de árvore de processos. Garante que nenhuma câmera
+    física ou simulação permaneça travada como processo fantasma na memória.
+    """
     global _active_proc
     if _active_proc:
         print("\n[SYS] Encerrando subprocesso de forma graciosa...")
         try:
             if sys.platform == "win32":
+                # Finaliza o processo e seus descendentes (/T) de forma forçada (/F)
                 subprocess.run(["taskkill", "/PID", str(_active_proc.pid), "/T", "/F"], capture_output=True)
             else:
                 _active_proc.terminate()
@@ -72,12 +96,17 @@ def shutdown_active_process():
         _active_proc = None
 
 def handle_exit(signum=None, frame=None):
+    """Handler centralizado para interrupções (SIGINT/Ctrl+C). Limpa recursos e encerra o script."""
     shutdown_active_process()
     kill_port(PORT)
     print("[SYS] Execução do Robô encerrada com sucesso.")
     os._exit(0)
 
 def print_ros2_tutorial():
+    """
+    Exibe um guia detalhado no console quando o ambiente ROS 2 não for detectado.
+    Ensina de forma didática os comandos de instalação e compilação do Workspace no Ubuntu.
+    """
     print("======================================================================")
     print(" \033[93mAVISO: AMBIENTE ROS 2 NÃO ENCONTRADO\033[0m")
     print("======================================================================")
@@ -116,6 +145,11 @@ def print_ros2_tutorial():
         pass
 
 def run_headless_node(config):
+    """
+    Executa o nó ROS 2 Standalone (`src/vision/ros2_node.py`) em segundo plano (headless).
+    Passa os parâmetros de configuração selecionados usando argumentos nativos do ROS 2 (`--ros-args`).
+    Ideal para economizar recursos de CPU rodando diretamente no robô.
+    """
     global _active_proc
     clear_terminal()
     print("======================================================================")
@@ -130,7 +164,7 @@ def run_headless_node(config):
     print("Pressione Ctrl+C para encerrar o nó do robô.")
     print("=" * 70)
 
-    # Monta comando do ROS 2 com parâmetros
+    # Constrói o comando repassando parâmetros nativamente ao ROS 2
     cmd = [
         sys.executable, 
         os.path.join("src", "vision", "ros2_node.py"),
@@ -142,6 +176,7 @@ def run_headless_node(config):
     ]
 
     try:
+        # Executa e aguarda a finalização
         _active_proc = subprocess.Popen(cmd)
         _active_proc.wait()
     except KeyboardInterrupt:
@@ -150,6 +185,11 @@ def run_headless_node(config):
         shutdown_active_process()
 
 def run_hybrid_bridge():
+    """
+    Inicializa o Dashboard FastAPI executando a ponte de WebSocket e
+    publicadores de tópicos ROS 2 em concorrência.
+    Permite monitorar a telemetria do robô de forma visual em tempo real no navegador.
+    """
     global _active_proc
     clear_terminal()
     print("======================================================================")
@@ -180,10 +220,12 @@ def run_hybrid_bridge():
         shutdown_active_process()
 
 def main():
+    """Fluxo principal do menu interativo no robô."""
+    # Registra sinais para captura de Ctrl+C e interrupções
     signal.signal(signal.SIGINT, handle_exit)
     signal.signal(signal.SIGTERM, handle_exit)
 
-    # Verificar disponibilidade do ROS 2
+    # Verifica a presença do ROS 2 Humble tentando importar a rclpy
     ros2_found = False
     try:
         import rclpy
@@ -195,6 +237,7 @@ def main():
         print_ros2_tutorial()
         return
 
+    # Dicionário local para guardar as configurações de execução
     config = {
         "source": "auto",
         "threshold": "0.45",
@@ -228,23 +271,23 @@ def main():
                 print(" CONFIGURAÇÃO DE PARÂMETROS DO ROBÔ")
                 print("======================================================================")
                 
-                # Fonte
+                # Configurar Fonte de Vídeo
                 print(f"1. Fonte de vídeo atual: {config['source']}")
                 src = input("   Escolha: realsense, webcam, laptop, video, screen (ENTER p/ manter): ").strip()
                 if src: config['source'] = src
                 
-                # Limiar
+                # Configurar Limiar de Confiança da detecção
                 print(f"\n2. Limiar de confiança YOLOv8 atual: {config['threshold']}")
                 thresh = input("   Digite novo valor entre 0.0 e 1.0 (ENTER p/ manter): ").strip()
                 if thresh: config['threshold'] = thresh
                 
-                # Habilitar YOLO
+                # Habilitar/Desabilitar YOLOv8
                 print(f"\n3. Executar Detecção de Objetos YOLO: {'Sim' if config['enable_yolo'] else 'Não'}")
                 yolo_opt = input("   Ativar? [S/N] (ENTER p/ manter): ").strip().lower()
                 if yolo_opt in ['s', 'sim', 'y', 'yes']: config['enable_yolo'] = True
                 elif yolo_opt in ['n', 'nao', 'não', 'no']: config['enable_yolo'] = False
                 
-                # Habilitar Face Rec
+                # Habilitar/Desabilitar Reconhecimento Facial offline
                 print(f"\n4. Executar Reconhecimento Facial: {'Sim' if config['enable_face_rec'] else 'Não'}")
                 face_opt = input("   Ativar? [S/N] (ENTER p/ manter): ").strip().lower()
                 if face_opt in ['s', 'sim', 'y', 'yes']: config['enable_face_rec'] = True

@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Orquestrador de Treinamento - Droidians Computer Vision Suite
+-------------------------------------------------------------
+Este script atua como uma interface centralizada (CLI launcher) na raiz do projeto.
+Ele prepara o ambiente (limpeza de rascunhos, organização de pesos), valida
+as dependências do PyTorch/CUDA e oferece menus interativos para o usuário rodar
+o treinamento local de rede neural (YOLOv8) ou integrar e baixar do Roboflow.
+"""
+
 import os
 import sys
 import subprocess
 import shutil
 
 def clear_terminal():
+    """Limpa a tela do terminal de acordo com a plataforma (Windows ou Linux/macOS)."""
     if sys.platform == "win32":
         os.system("cls")
     else:
         os.system("clear")
 
 def print_banner():
+    """Exibe um cabeçalho gráfico estilizado no console indicando o nome do módulo."""
     print("======================================================================")
     print("   DROIDIANS REAL CV - MENU DE TREINAMENTO DO MODELO YOLOv8")
     print("======================================================================")
@@ -21,6 +32,11 @@ def print_banner():
     print("======================================================================\n")
 
 def check_cuda_and_torch():
+    """
+    Verifica a presença do PyTorch no ambiente virtual e analisa se a placa
+    de vídeo NVIDIA (ex: RTX 4060) está com suporte a aceleração CUDA ativa.
+    Informa ao desenvolvedor o status do hardware que será utilizado.
+    """
     print("[INIT] Verificando hardware e suporte a aceleracao por GPU...")
     try:
         import torch
@@ -38,6 +54,11 @@ def check_cuda_and_torch():
         print("    Certifique-se de executar este script dentro do ambiente virtual (.venv).")
 
 def check_dependencies():
+    """
+    Verifica se a dependência pesada de visão 'ultralytics' está disponível.
+    Se estiver ausente, oferece a instalação guiada e automática via pip no
+    ambiente virtual ativo para evitar travamentos ou abortamentos de fluxo.
+    """
     missing = []
     try:
         import ultralytics
@@ -52,6 +73,7 @@ def check_dependencies():
             resp = input("\nDeseja instalar as dependencias agora? [S/N]: ").strip().lower()
             if resp in ['s', 'sim', 'y', 'yes', '']:
                 print("\n[INIT] Instalando dependencias de treinamento...")
+                # Instala os pacotes necessários utilizando o interpretador do ambiente virtual ativo
                 subprocess.run([sys.executable, "-m", "pip", "install", "ultralytics", "roboflow"], check=True)
                 print("[OK] Dependencias instaladas com sucesso!")
                 return True
@@ -64,6 +86,11 @@ def check_dependencies():
     return True
 
 def clean_temp_files() -> None:
+    """
+    Remove arquivos de diagnóstico e rascunhos temporários criados acidentalmente
+    ou por execuções antigas na raiz do projeto. Isso mantém o espaço de
+    trabalho do Git sempre limpo e livre de arquivos lixo.
+    """
     temp_files = [
         "cuda_check.py",
         "cuda_check_run_out.txt",
@@ -90,6 +117,11 @@ def clean_temp_files() -> None:
         print("[SYS] Arquivos temporarios de diagnostico limpos do diretorio raiz.")
 
 def organize_models() -> None:
+    """
+    Verifica se existem arquivos de pesos do YOLOv8 (.pt) soltos na pasta raiz do
+    repositório e move-os automaticamente para o diretório de destino 'models/'.
+    Garante a organização sistemática e evita poluição de arquivos grandes na raiz.
+    """
     models_dir = "models"
     os.makedirs(models_dir, exist_ok=True)
     yolo_weights = ["yolov8n.pt", "yolov8s.pt", "yolov8m.pt"]
@@ -109,6 +141,11 @@ def organize_models() -> None:
         print("[SYS] Arquivos de pesos base YOLO movidos para a pasta 'models/'.")
 
 def run_local_training():
+    """
+    Executa o script de treinamento local a partir de 'scripts/train_local.py'.
+    Usa um subprocesso isolado apontando para o interpretador Python do próprio
+    ambiente virtual para manter o isolamento de escopo.
+    """
     clear_terminal()
     print("======================================================================")
     print(" INICIANDO TREINAMENTO LOCAL (DATASET LOCAL)")
@@ -119,6 +156,7 @@ def run_local_training():
         print(f"[ERRO] Script de treinamento nao encontrado em: {script_path}")
         return
     try:
+        # Executa o script utilizando o mesmo interpretador virtual
         subprocess.run([sys.executable, script_path], check=True)
     except subprocess.CalledProcessError:
         print("\n[FALHA] O processo de treinamento local falhou.")
@@ -126,6 +164,10 @@ def run_local_training():
         print("\n[INFO] Treinamento local interrompido pelo usuario.")
 
 def run_roboflow_training():
+    """
+    Executa o script de treinamento via Roboflow a partir de 'scripts/train_custom.py'.
+    Permite baixar conjuntos de dados anotados hospedados na nuvem e treinar localmente.
+    """
     clear_terminal()
     print("======================================================================")
     print(" INICIANDO TREINAMENTO COM INTEGRACAO ROBOFLOW")
@@ -136,6 +178,7 @@ def run_roboflow_training():
         print(f"[ERRO] Script de treinamento nao encontrado em: {script_path}")
         return
     try:
+        # Executa o script utilizando o mesmo interpretador virtual
         subprocess.run([sys.executable, script_path], check=True)
     except subprocess.CalledProcessError:
         print("\n[FALHA] O processo de treinamento do Roboflow falhou.")
@@ -143,6 +186,8 @@ def run_roboflow_training():
         print("\n[INFO] Treinamento Roboflow interrompido pelo usuario.")
 
 def main():
+    """Fluxo principal do menu interativo no console."""
+    # Garante a limpeza inicial ao ligar
     clean_temp_files()
     organize_models()
     
@@ -150,6 +195,7 @@ def main():
         clear_terminal()
         print_banner()
         check_cuda_and_torch()
+        
         print("\nComo voce deseja treinar seu modelo personalizado?")
         print("-" * 70)
         print("  \033[92m[1]\033[0m Treinamento Local (usando imagens de 'datasets/custom_dataset/')")
