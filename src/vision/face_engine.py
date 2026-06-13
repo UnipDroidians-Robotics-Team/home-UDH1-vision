@@ -15,9 +15,10 @@ facenet_loaded = False
 MTCNN_model = None
 Resnet_model = None
 torch_module = None
+device = None
 
 def load_facenet():
-    global facenet_loaded, MTCNN_model, Resnet_model, torch_module
+    global facenet_loaded, MTCNN_model, Resnet_model, torch_module, device
     if facenet_loaded:
         return True
     try:
@@ -25,10 +26,18 @@ def load_facenet():
         from facenet_pytorch import MTCNN, InceptionResnetV1
         
         torch_module = torch
-        # Inicializa o detector de faces (reduzido para 160px para melhor performance)
-        MTCNN_model = MTCNN(image_size=160, keep_all=True, device='cpu')
+        # Auto-detectar aceleracao por GPU (CUDA) se disponivel
+        if torch.cuda.is_available():
+            device = torch.device('cuda')
+            print(f"[FACE RECOGNITION] Aceleração por GPU (CUDA) disponível: {torch.cuda.get_device_name(0)}")
+        else:
+            device = torch.device('cpu')
+            print("[FACE RECOGNITION] GPU indisponível. Executando em CPU.")
+            
+        # Inicializa o detector de faces (reduzido para 160px e min_face_size=40 para melhor performance)
+        MTCNN_model = MTCNN(image_size=160, keep_all=True, device=device, min_face_size=40)
         # Inicializa o extrator de embeddings VGGFace2
-        Resnet_model = InceptionResnetV1(pretrained='vggface2').eval()
+        Resnet_model = InceptionResnetV1(pretrained='vggface2').eval().to(device)
         
         facenet_loaded = True
         print("[FACE RECOGNITION] Modelos MTCNN e InceptionResnetV1 carregados com sucesso.")
@@ -44,22 +53,42 @@ class FaceRecognitionEngine(PerceptionEngine):
     Associa 3D coordinates e bearing espacial para plotagem no radar.
     """
     
-    def __init__(self, known_faces_dir: str = "src/static/known_faces", threshold: float = 0.50):
+    def __init__(self, known_faces_dir: str = "src/static/known_faces", threshold: float = 0.50, process_interval: int = 2):
         self.known_faces_dir = known_faces_dir
         self.threshold = threshold
+        self.process_interval = process_interval
+        
         self.known_embeddings: Dict[str, np.ndarray] = {}
         self.is_loaded = False
+        
+        # Contador e cache de detecções para pulo de frames (evita oscilações visuais)
+        self.frame_count = 0
+        self.last_detections: List[Dict[str, Any]] = []
         
         # Garante que a pasta existe
         os.makedirs(self.known_faces_dir, exist_ok=True)
         
     def load_known_faces(self) -> None:
-        """Carrega e calcula embeddings para todas as fotos salvas na pasta static/known_faces/."""
+        """Carrega e calcula embeddings para todas as fotos salvas na pasta static/known_faces/ usando cache JSON."""
         if not load_facenet():
             return
             
         print(f"[FACE RECOGNITION] Carregando fotos de rostos conhecidos a partir de: {self.known_faces_dir}")
         self.known_embeddings.clear()
+        
+        # Carregar cache existente para evitar computação redundante
+        cache_filepath = os.path.join(self.known_faces_dir, "face_embeddings_cache.json")
+        cache_data = {}
+        if os.path.exists(cache_filepath):
+            try:
+                with open(cache_filepath, "r", encoding="utf-8") as f:
+                    cache_data = json.load(f)
+            except Exception as e:
+                print(f"[FACE RECOGNITION] AVISO: Falha ao carregar cache de embeddings, recriando... ({e})")
+                
+        new_cache_data = {}
+        cache_updated = False
+        import json
         
         valid_extensions = ('.jpg', '.jpeg', '.png')
         for filename in os.listdir(self.known_faces_dir):
@@ -68,7 +97,17 @@ class FaceRecognitionEngine(PerceptionEngine):
                 filepath = os.path.join(self.known_faces_dir, filename)
                 
                 try:
-                    # Ler imagem e converter para RGB para MTCNN
+                    mtime = os.path.getmtime(filepath)
+                    
+                    # Verificar se o arquivo já está no cache e com mtime igual
+                    if filename in cache_data and cache_data[filename].get("mtime") == mtime:
+                        embedding_list = cache_data[filename].get("embedding")
+                        if embedding_list and len(embedding_list) > 0:
+                            self.known_embeddings[name] = np.array(embedding_list, dtype=np.float32)
+                            new_cache_data[filename] = cache_data[filename]
+                            continue
+                            
+                    # Ler imagem e converter para RGB para MTCNN se não estiver em cache
                     img = Image.open(filepath).convert('RGB')
                     
                     # Detectar e alinhar face
@@ -80,16 +119,32 @@ class FaceRecognitionEngine(PerceptionEngine):
                             if len(face_tensor.shape) == 4:
                                 face_tensor = face_tensor[0]
                                 
-                            # Obter embedding
+                            # Mapear tensor para GPU e obter embedding
+                            face_tensor = face_tensor.to(device)
                             embedding = Resnet_model(face_tensor.unsqueeze(0)).detach().cpu().squeeze().numpy()
+                            
                             self.known_embeddings[name] = embedding
-                            print(f"[FACE RECOGNITION] Cadastro concluído com sucesso: '{name}'")
+                            new_cache_data[filename] = {
+                                "mtime": mtime,
+                                "embedding": embedding.tolist()
+                            }
+                            cache_updated = True
+                            print(f"[FACE RECOGNITION] Cadastro concluído e cacheado com sucesso: '{name}'")
                         else:
                             print(f"[FACE RECOGNITION] AVISO: Nenhum rosto detectado na foto de cadastro: {filename}")
                             
                 except Exception as e:
                     print(f"[FACE RECOGNITION] Erro ao processar foto de cadastro {filename}: {e}")
-                    
+        
+        # Salva o cache caso novos rostos tenham sido inseridos ou antigos removidos
+        if cache_updated or len(new_cache_data) != len(cache_data):
+            try:
+                with open(cache_filepath, "w", encoding="utf-8") as f:
+                    json.dump(new_cache_data, f, indent=4)
+                print(f"[FACE RECOGNITION] Cache de embeddings atualizado e salvo: {cache_filepath}")
+            except Exception as e:
+                print(f"[FACE RECOGNITION] Erro ao salvar cache de embeddings: {e}")
+                
         self.is_loaded = True
         print(f"[FACE RECOGNITION] Total de rostos conhecidos cadastrados: {len(self.known_embeddings)}")
 
@@ -105,6 +160,11 @@ class FaceRecognitionEngine(PerceptionEngine):
             if not facenet_loaded:
                 return []
                 
+        # Incrementar contador de frames e processar de acordo com o intervalo
+        self.frame_count += 1
+        if self.frame_count % self.process_interval != 0:
+            return self.last_detections
+            
         # Converter BGR do OpenCV para RGB para MTCNN
         color_rgb = cv2.cvtColor(color_frame, cv2.COLOR_BGR2RGB)
         pil_img = Image.fromarray(color_rgb)
@@ -142,8 +202,9 @@ class FaceRecognitionEngine(PerceptionEngine):
                     face_tensor = torch_module.tensor(face_np).permute(2, 0, 1)
                     face_tensor = (face_tensor - 127.5) / 128.0
                     
-                    # Extrair embedding da face recortada
+                    # Extrair embedding da face recortada (no dispositivo correto CUDA/CPU)
                     with torch_module.no_grad():
+                        face_tensor = face_tensor.to(device)
                         embedding = Resnet_model(face_tensor.unsqueeze(0)).detach().cpu().squeeze().numpy()
                         
                     # Encontrar a face cadastrada mais próxima
@@ -213,6 +274,7 @@ class FaceRecognitionEngine(PerceptionEngine):
         except Exception as e:
             print(f"[FACE RECOGNITION] Erro durante inferência facial: {e}")
             
+        self.last_detections = detections
         return detections
 
     def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]]) -> np.ndarray:
