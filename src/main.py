@@ -367,6 +367,45 @@ async def lifespan(app):
     # ——— STARTUP ———
     main_loop = asyncio.get_event_loop()
     
+    # Auto-download do favicon se não existir localmente
+    favicon_path = os.path.join(static_dir, "favicon.ico")
+    if not os.path.exists(favicon_path):
+        try:
+            import urllib.request
+            import ssl
+            urls = [
+                "https://www.google.com/s2/favicons?domain=app.roboflow.com&sz=128",
+                "https://www.google.com/s2/favicons?domain=roboflow.com&sz=128",
+                "https://roboflow.com/favicon.ico"
+            ]
+            downloaded = False
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            
+            for url in urls:
+                try:
+                    print(f"[SYS] Tentando baixar favicon de {url}...")
+                    req = urllib.request.Request(
+                        url, 
+                        headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'}
+                    )
+                    with urllib.request.urlopen(req, context=ctx, timeout=5) as response:
+                        data = response.read()
+                        if len(data) > 100:
+                            with open(favicon_path, "wb") as f:
+                                f.write(data)
+                            print(f"[SYS] Favicon baixado e salvo com sucesso de {url}!")
+                            downloaded = True
+                            break
+                except Exception as e:
+                    print(f"[SYS] Falha ao baixar de {url}: {e}")
+            
+            if not downloaded:
+                print("[SYS] Nao foi possivel baixar o favicon de nenhuma fonte.")
+        except Exception as e:
+            print(f"[SYS] Erro ao inicializar download do favicon: {e}")
+    
     # Inicializa ROS 2 de forma segura (apenas no startup, nunca no escopo do módulo)
     if ROS2_AVAILABLE:
         try:
