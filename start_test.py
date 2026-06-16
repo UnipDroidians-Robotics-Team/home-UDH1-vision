@@ -53,7 +53,7 @@ def find_browser_exe():
 
 
 def monitor_browser_process() -> None:
-    """Monitora o processo do browser. Se fechado pelo usuario, finaliza o fluxo."""
+    """Monitora o processo do browser."""
     global _browser_proc
     proc = _browser_proc
     if proc is None:
@@ -61,33 +61,37 @@ def monitor_browser_process() -> None:
     while True:
         if proc.poll() is not None:
             if _browser_proc == proc:
-                print("\n[BROWSER] Janela do dashboard fechada pelo usuario. Finalizando fluxo...")
-                shutdown()
+                print("\n[BROWSER] Janela do dashboard fechada.")
+                # shutdown()  # Comentado para evitar que o servidor caia se o Chrome desanexar/encerrar o processo wrapper
             break
         time.sleep(0.5)
 
 
 def open_browser(url: str) -> None:
-    global _browser_proc
-    exe = find_browser_exe()
-    if exe:
-        if sys.platform == "win32":
-            profile_dir = os.path.join(os.environ.get("TEMP", "."), "droidians_cv_profile")
-        else:
-            profile_dir = os.path.join(os.environ.get("TEMP", os.environ.get("TMPDIR", "/tmp")), "droidians_cv_profile")
-        _browser_proc = subprocess.Popen(
-            [exe, f"--app={url}", "--new-window",
-             f"--user-data-dir={profile_dir}",
-             "--no-first-run", "--disable-default-apps"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        print(f"[BROWSER] Dashboard aberto (PID {_browser_proc.pid})")
-        # Inicia a thread de monitoramento do browser
-        threading.Thread(target=monitor_browser_process, daemon=True).start()
-    else:
-        webbrowser.open(url)
-        print(f"[BROWSER] Dashboard aberto em: {url}")
+    import webbrowser
+    import subprocess
+    import sys
+    
+    is_wsl = False
+    if sys.platform == "linux":
+        try:
+            with open("/proc/version", "r") as f:
+                if "microsoft" in f.read().lower():
+                    is_wsl = True
+        except Exception:
+            pass
+            
+    if is_wsl:
+        try:
+            # Aciona o navegador do host Windows a partir do WSL2
+            subprocess.run(["cmd.exe", "/c", "start", url.replace("&", "^&")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print(f"[BROWSER] WSL: Navegador do host Windows acionado para: {url}")
+            return
+        except Exception:
+            pass
+            
+    webbrowser.open(url)
+    print(f"[BROWSER] Dashboard aberto em: {url}")
 
 
 def close_browser() -> None:
@@ -278,7 +282,7 @@ def check_dependencies() -> bool:
 # ---------------------------------------------------------------------------
 
 def open_browser_when_ready() -> None:
-    for _ in range(30):
+    for _ in range(120):
         time.sleep(0.5)
         if is_port_in_use(HOST, PORT):
             open_browser(URL)

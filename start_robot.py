@@ -127,7 +127,7 @@ def print_ros2_tutorial():
     print("   \033[96msource install/setup.bash\033[0m")
     print("-" * 70)
     print("\nComo você deseja prosseguir?")
-    print("  [1] Executar em Modo de Simulação (FastAPI Standalone em Windows/Sem ROS 2)")
+    print("  [1] Executar em Modo de Simulação (FastAPI Standalone em Linux/Windows Sem ROS 2)")
     print("  [2] Sair")
     
     try:

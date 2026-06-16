@@ -102,6 +102,15 @@ def verify_environment():
         print(f"[FALHA] FastAPI ou Uvicorn não instalados: {e}")
         all_ok = False
 
+    # 7. Verificar Reconhecimento Facial (facenet-pytorch e pillow)
+    try:
+        import PIL
+        import facenet_pytorch
+        print("[OK] Reconhecimento Facial (facenet-pytorch, pillow) instalado.")
+    except ImportError as e:
+        print(f"[FALHA] Dependências de Reconhecimento Facial não instaladas: {e}")
+        all_ok = False
+
     print("==================================================")
     if all_ok:
         if gpu_but_cpu_torch:

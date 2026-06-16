@@ -6,3 +6,5 @@ uvicorn
 numpy<2
 pyrealsense2
 websockets
+facenet-pytorch
+pillow

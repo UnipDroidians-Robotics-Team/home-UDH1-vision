@@ -51,8 +51,12 @@
                                 <span class="stream-badge badge-cyan" id="main-stream-badge">OpenCV</span>
                             </div>
                             <div class="canvas-wrapper">
-                                <img id="main-video-canvas" src="" alt="Feed de vídeo principal" class="video-feed" />
-                                <div id="no-signal-main" class="no-signal">AGUARDANDO SINAL...</div>
+                                <img id="main-video-canvas" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Feed de vídeo principal" class="video-feed" />
+                                <div id="no-signal-main" class="no-signal-overlay">
+                                    <div class="crt-noise"></div>
+                                    <div class="crt-scanlines"></div>
+                                    <div class="no-signal-text">AGUARDANDO SINAL...</div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -107,11 +111,12 @@
                         <div class="control-group">
                             <label for="input-source-select" class="control-label">Fonte de Entrada</label>
                             <div class="select-wrapper">
-                                <select id="input-source-select">
-                                    <option value="laptop">Câmera do Notebook (Built-in)</option>
-                                    <option value="auto">Auto-Detectar RealSense D457</option>
-                                    <option value="realsense">Forçar Intel RealSense D457</option>
-                                    <option value="webcam">Webcam Padrão (USB)</option>
+                                <select id="input-source-select" title="Selecione a fonte de entrada de vídeo" aria-label="Fonte de Entrada de Vídeo">
+                                    <option value="laptop" {% if not realsense_available %}selected{% endif %}>Câmera do Notebook (Integrada)</option>
+                                    <option value="realsense" {% if realsense_available %}selected{% endif %}>Câmera do Projeto (Intel RealSense D457)</option>
+                                    <option value="webcam">Câmera USB (Externa)</option>
+                                    <option value="video">Arquivo de Vídeo (Simulado)</option>
+                                    <option value="screen">Captura de Tela (Desktop)</option>
                                 </select>
                             </div>
                         </div>
@@ -132,7 +137,7 @@
                         <div class="control-group" id="yolo-model-group">
                             <label for="yolo-model-select" class="control-label">Modelo YOLOv8 (Pesos)</label>
                             <div class="select-wrapper">
-                                <select id="yolo-model-select">
+                                <select id="yolo-model-select" title="Selecione os pesos do modelo YOLOv8" aria-label="Modelo YOLOv8 (Pesos)">
                                     <option value="yolov8n.pt" selected>YOLOv8 Nano (Rápido - 3.2M)</option>
                                     <option value="yolov8s.pt">YOLOv8 Small (Equilibrado - 11.2M)</option>
                                     <option value="yolov8m.pt">YOLOv8 Medium (Alta Acurácia - 25.9M)</option>
@@ -188,13 +193,37 @@
                                 </label>
                             </div>
                         </div>
+
+                        <!-- RADAR CONTROL CONFIGS -->
+                        <div class="control-group radar-config-group">
+                            <label class="control-label">Configuração do Radar 3D</label>
+                            <div class="radar-controls-wrapper">
+                                <div class="radar-control-row">
+                                    <span class="control-desc text-muted-color">Alcance Máximo:</span>
+                                    <div class="select-wrapper radar-select-wrapper">
+                                        <select id="radar-range-select" title="Selecione o alcance máximo do radar" aria-label="Alcance Máximo do Radar">
+                                            <option value="2">2 metros</option>
+                                            <option value="5" selected>5 metros</option>
+                                            <option value="10">10 metros</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="radar-control-row mt-4">
+                                    <span class="control-desc text-muted-color">Exibir Cone de Visão (FOV):</span>
+                                    <label class="switch fov-switch-wrapper" for="radar-fov-toggle">
+                                        <input type="checkbox" id="radar-fov-toggle" checked aria-label="Exibir Cone de Visão no Radar">
+                                        <span class="slider round"></span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
                 <!-- LIVE TELEMETRY CARD (CANTO INFERIOR DIREITO) -->
                 <section class="telemetry-card card">
                     <div class="card-header">
-                        <h2>Telemetria em Tempo Real</h2>
+                        <h2>Telemetria (Tempo Real)</h2>
                         <span class="badge badge-pulse" id="telemetry-count">0 Detectados</span>
                     </div>
                     

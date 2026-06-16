@@ -38,12 +38,18 @@
     const thresholdRange = document.getElementById("threshold-range");
     const thresholdDisplay = document.getElementById("threshold-val-display");
     
+    // Novos Controles de Configuração do Radar
+    const radarRangeSelect = document.getElementById("radar-range-select");
+    const radarFovToggle = document.getElementById("radar-fov-toggle");
+    
     let socket = null;
     let reconnectInterval = 2000;
     let trailHistory = [];
     const MAX_TRAILS = 8;
 
     let currentViewMode = "rgb";
+    let maxRadarRange = 5.0; // Alcance dinâmico em metros
+    let showFovCone = true;  // Estado de renderização do cone de campo de visão (FOV)
 
     // Estado da animação contínua do radar (165Hz)
     let latestDetections = [];
@@ -62,6 +68,7 @@
         
         console.log(`[WS] Conectando ao servidor em: ${wsUrl}`);
         socket = new WebSocket(wsUrl);
+        socket.binaryType = "arraybuffer";
 
         socket.onopen = function() {
             console.log("[WS] Conexão estabelecida com sucesso!");
@@ -73,10 +80,43 @@
 
         socket.onmessage = function(event) {
             try {
-                const data = JSON.parse(event.data);
-                processStreamPayload(data);
+                if (event.data instanceof ArrayBuffer) {
+                    const buffer = event.data;
+                    const view = new DataView(buffer);
+                    const jsonLen = view.getUint32(0, false); // big-endian
+                    
+                    const decoder = new TextDecoder("utf-8");
+                    const jsonBytes = new Uint8Array(buffer, 4, jsonLen);
+                    const jsonStr = decoder.decode(jsonBytes);
+                    const data = JSON.parse(jsonStr);
+                    
+                    // O restante do buffer é a imagem JPEG crua
+                    const imageBytes = new Uint8Array(buffer, 4 + jsonLen);
+                    const blob = new Blob([imageBytes], { type: "image/jpeg" });
+                    const imageUrl = URL.createObjectURL(blob);
+                    
+                    // Atualiza o canvas de vídeo principal e libera a URL antiga
+                    const oldSrc = mainVideoCanvas.src;
+                    mainVideoCanvas.src = imageUrl;
+                    
+                    if (data.camera_error) {
+                        noSignalMain.style.display = "flex";
+                        mainVideoCanvas.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+                    } else {
+                        noSignalMain.style.display = "none";
+                    }
+                    
+                    if (oldSrc && oldSrc.startsWith("blob:")) {
+                        URL.revokeObjectURL(oldSrc);
+                    }
+                    
+                    processStreamPayload(data, false); // false = não tentar atualizar src via Base64
+                } else {
+                    const data = JSON.parse(event.data);
+                    processStreamPayload(data, true);
+                }
             } catch (err) {
-                console.error("[WS] Erro ao processar payload JSON:", err);
+                console.error("[WS] Erro ao processar payload binário/JSON:", err);
             }
         };
 
@@ -119,7 +159,7 @@
 
     function resetFeeds() {
         // Limpar imagem e re-exibir placeholder de sinal
-        mainVideoCanvas.src = "";
+        mainVideoCanvas.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
         noSignalMain.style.display = "block";
         fpsValue.textContent = "0.0 FPS";
         telemetryCount.textContent = "0 Detectados";
@@ -153,28 +193,50 @@
     }
 
     // --- PROCESSAMENTO DO PAYLOAD RECEBIDO ---
-    function processStreamPayload(data) {
+    function processStreamPayload(data, updateImage = true) {
         // 1. Atualiza FPS
         fpsValue.textContent = `${data.fps.toFixed(1)} FPS`;
         
         // 2. Atualiza status da câmera (RealSense física vs Simulada)
         updateCameraStatus(data.is_realsense);
         
-        // 3. Renderiza o frame correspondente ao modo de visualização atual
-        let frameSrc = null;
-        if (currentViewMode === "rgb") {
-            frameSrc = data.color_frame;
-        } else if (currentViewMode === "depth") {
-            frameSrc = data.depth_frame;
-        } else if (currentViewMode === "edge") {
-            frameSrc = data.edge_frame;
-        } else if (currentViewMode === "motion") {
-            frameSrc = data.motion_frame;
+        // Tratamento de Erro de Câmera (Diagnóstico)
+        if (data.camera_error) {
+            statusCameraPill.className = "status-pill status-inactive";
+            statusCameraText.textContent = "Erro na Câmera";
+            noSignalMain.style.display = "flex";
+            mainVideoCanvas.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+            const textEl = noSignalMain.querySelector(".no-signal-text");
+            if (textEl) {
+                textEl.textContent = data.camera_error;
+                textEl.style.color = "var(--color-danger)"; // Cor vermelha neon
+            }
+        } else {
+            // Restaura o estado normal do texto de sinal se a câmera estiver ok
+            const textEl = noSignalMain.querySelector(".no-signal-text");
+            if (textEl) {
+                textEl.textContent = "AGUARDANDO SINAL...";
+                textEl.style.color = "";
+            }
         }
+        
+        // 3. Renderiza o frame correspondente ao modo de visualização atual (apenas se updateImage for true)
+        if (updateImage && !data.camera_error) {
+            let frameSrc = null;
+            if (currentViewMode === "rgb") {
+                frameSrc = data.color_frame;
+            } else if (currentViewMode === "depth") {
+                frameSrc = data.depth_frame;
+            } else if (currentViewMode === "edge") {
+                frameSrc = data.edge_frame;
+            } else if (currentViewMode === "motion") {
+                frameSrc = data.motion_frame;
+            }
 
-        if (frameSrc) {
-            mainVideoCanvas.src = frameSrc;
-            noSignalMain.style.display = "none";
+            if (frameSrc) {
+                mainVideoCanvas.src = frameSrc;
+                noSignalMain.style.display = "none";
+            }
         }
         
         // 4. Renderiza a tabela de telemetria
@@ -237,13 +299,15 @@
         radarCtx.fillStyle = "#050608";
         radarCtx.fillRect(0, 0, w, h);
         
-        // Desenhar grades semicirculares (alcance de 1 a 5 metros)
-        const pixelsPerMeter = (w / 2 - 15) / 5.0; // garante que o alcance de 5m caiba na tela
+        // Desenhar grades semicirculares (alcance dinâmico em metros)
+        const pixelsPerMeter = (w / 2 - 15) / maxRadarRange;
         
         radarCtx.strokeStyle = "rgba(0, 229, 255, 0.15)";
         radarCtx.lineWidth = 1;
         
-        for (let m = 1; m <= 5; m++) {
+        // Determina passos das linhas de grade baseado no alcance
+        const steps = maxRadarRange === 2.0 ? [0.5, 1.0, 1.5, 2.0] : (maxRadarRange === 10.0 ? [2, 4, 6, 8, 10] : [1, 2, 3, 4, 5]);
+        steps.forEach(m => {
             const r = m * pixelsPerMeter;
             radarCtx.beginPath();
             radarCtx.arc(cx, cy, r, Math.PI, 2 * Math.PI);
@@ -253,14 +317,14 @@
             radarCtx.fillStyle = "rgba(0, 229, 255, 0.4)";
             radarCtx.font = "9px Inter, sans-serif";
             radarCtx.fillText(`${m}m`, cx + r - 15, cy - 4);
-        }
+        });
         
         // Linhas radiais de ângulo (-60°, -30°, 0°, 30°, 60°)
         const angles = [-60, -30, 0, 30, 60];
         angles.forEach(ang => {
             const rad = (ang - 90) * Math.PI / 180;
-            const x = cx + Math.cos(rad) * (pixelsPerMeter * 5);
-            const y = cy + Math.sin(rad) * (pixelsPerMeter * 5);
+            const x = cx + Math.cos(rad) * (pixelsPerMeter * maxRadarRange);
+            const y = cy + Math.sin(rad) * (pixelsPerMeter * maxRadarRange);
             
             radarCtx.beginPath();
             radarCtx.moveTo(cx, cy);
@@ -321,10 +385,39 @@
         const cx = w / 2;
         const cy = h - 25;
         const radius = w / 2 - 15;
-        const pixelsPerMeter = radius / 5.0;
+        const pixelsPerMeter = radius / maxRadarRange;
         
         // 1. Desenhar a Varredura Rotativa
         drawRadarSweep(cx, cy, radius);
+        
+        // Desenhar Cone de Campo de Visão (FOV)
+        if (showFovCone) {
+            radarCtx.save();
+            const startAngle = (270 - 45) * Math.PI / 180; // -45° (ou 225°)
+            const endAngle = (270 + 45) * Math.PI / 180;   // +45° (ou 315°)
+            
+            const grad = radarCtx.createRadialGradient(cx, cy, 5, cx, cy, radius);
+            grad.addColorStop(0, "rgba(0, 229, 255, 0.05)");
+            grad.addColorStop(1, "rgba(138, 43, 226, 0.0)");
+            
+            radarCtx.fillStyle = grad;
+            radarCtx.beginPath();
+            radarCtx.moveTo(cx, cy);
+            radarCtx.arc(cx, cy, radius, startAngle, endAngle);
+            radarCtx.closePath();
+            radarCtx.fill();
+            
+            // Desenhar borda tracejada sutil para o cone
+            radarCtx.strokeStyle = "rgba(0, 229, 255, 0.08)";
+            radarCtx.lineWidth = 1;
+            radarCtx.beginPath();
+            radarCtx.moveTo(cx, cy);
+            radarCtx.arc(cx, cy, radius, startAngle, endAngle);
+            radarCtx.closePath();
+            radarCtx.stroke();
+            
+            radarCtx.restore();
+        }
         
         const getColorHex = (c) => {
             if (c === "Verde") return "#00e676";
@@ -497,7 +590,52 @@
     }
 
     // --- ENVIO DE CONFIGURAÇÃO PARA O BACKEND ---
+    function saveSettings() {
+        localStorage.setItem("droidians_source", sourceSelect.value);
+        localStorage.setItem("droidians_yolo", yoloToggle.checked);
+        localStorage.setItem("droidians_yolo_model", yoloModelSelect.value);
+        localStorage.setItem("droidians_face", faceRecToggle.checked);
+        localStorage.setItem("droidians_threshold", thresholdRange.value);
+        localStorage.setItem("droidians_view_mode", currentViewMode);
+        localStorage.setItem("droidians_radar_range", radarRangeSelect.value);
+        localStorage.setItem("droidians_fov_cone", radarFovToggle.checked);
+    }
+
+    function loadSavedSettings() {
+        const savedSource = localStorage.getItem("droidians_source");
+        const savedYolo = localStorage.getItem("droidians_yolo");
+        const savedYoloModel = localStorage.getItem("droidians_yolo_model");
+        const savedFace = localStorage.getItem("droidians_face");
+        const savedThreshold = localStorage.getItem("droidians_threshold");
+        const savedViewMode = localStorage.getItem("droidians_view_mode");
+        const savedRadarRange = localStorage.getItem("droidians_radar_range");
+        const savedFovCone = localStorage.getItem("droidians_fov_cone");
+        
+        if (savedSource !== null) sourceSelect.value = savedSource;
+        if (savedYolo !== null) yoloToggle.checked = (savedYolo === "true");
+        if (savedYoloModel !== null) yoloModelSelect.value = savedYoloModel;
+        if (savedFace !== null) faceRecToggle.checked = (savedFace === "true");
+        if (savedThreshold !== null) {
+            thresholdRange.value = savedThreshold;
+            thresholdDisplay.textContent = `${savedThreshold}%`;
+        }
+        if (savedViewMode !== null) {
+            const radio = document.querySelector(`input[name="video-view-mode"][value="${savedViewMode}"]`);
+            if (radio) radio.checked = true;
+            currentViewMode = savedViewMode;
+        }
+        if (savedRadarRange !== null) {
+            radarRangeSelect.value = savedRadarRange;
+            maxRadarRange = parseFloat(savedRadarRange);
+        }
+        if (savedFovCone !== null) {
+            radarFovToggle.checked = (savedFovCone === "true");
+            showFovCone = (savedFovCone === "true");
+        }
+    }
+
     function sendSettings() {
+        saveSettings();
         if (!socket || socket.readyState !== WebSocket.OPEN) return;
         
         const payload = {
@@ -512,8 +650,6 @@
         
         socket.send(JSON.stringify(payload));
     }
-
-
 
     // --- LÓGICA DE SELEÇÃO DE MODO DE FEED ---
     function updateFeedViewMode() {
@@ -563,7 +699,19 @@
         radio.addEventListener("change", updateFeedViewMode);
     });
 
+    // Novos listeners para o Radar
+    radarRangeSelect.addEventListener("change", function() {
+        maxRadarRange = parseFloat(this.value);
+        saveSettings();
+    });
+    
+    radarFovToggle.addEventListener("change", function() {
+        showFovCone = this.checked;
+        saveSettings();
+    });
+
     // Inicialização automática e layout inicial
+    loadSavedSettings();
     updateFeedViewMode();
     connectWebSocket();
 

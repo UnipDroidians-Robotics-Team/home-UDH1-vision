@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import json
 import cv2
 import numpy as np
 from typing import Tuple, List, Dict, Any, Optional
@@ -12,10 +13,10 @@ from .engines import DistanceEstimator
 
 # Lazy import support for torch and facenet-pytorch to avoid loading if not used
 facenet_loaded = False
-MTCNN_model = None
-Resnet_model = None
-torch_module = None
-device = None
+MTCNN_model: Any = None
+Resnet_model: Any = None
+torch_module: Any = None
+device: Any = None
 
 def load_facenet():
     global facenet_loaded, MTCNN_model, Resnet_model, torch_module, device
@@ -53,8 +54,15 @@ class FaceRecognitionEngine(PerceptionEngine):
     Associa 3D coordinates e bearing espacial para plotagem no radar.
     """
     
-    def __init__(self, known_faces_dir: str = "src/static/known_faces", threshold: float = 0.50, process_interval: int = 2):
-        self.known_faces_dir = known_faces_dir
+    def __init__(self, known_faces_dir: Optional[str] = None, threshold: float = 0.50, process_interval: int = 2):
+        if known_faces_dir is None:
+            self.known_faces_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
+                "static", 
+                "known_faces"
+            )
+        else:
+            self.known_faces_dir = known_faces_dir
         self.threshold = threshold
         self.process_interval = process_interval
         
@@ -88,7 +96,6 @@ class FaceRecognitionEngine(PerceptionEngine):
                 
         new_cache_data = {}
         cache_updated = False
-        import json
         
         valid_extensions = ('.jpg', '.jpeg', '.png')
         for filename in os.listdir(self.known_faces_dir):

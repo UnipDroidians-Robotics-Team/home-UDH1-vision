@@ -31,6 +31,7 @@ class ColorAnalyzer:
     def get_dominant_color(frame: np.ndarray, box: Tuple[int, int, int, int]) -> str:
         """
         Analisa o recorte da bounding box, converte para HSV e classifica a cor.
+        Aplica uma máscara para ignorar pixels neutros (sombras e reflexos) ao calcular a matiz média.
         """
         x1, y1, x2, y2 = box
         h, w, _ = frame.shape
@@ -63,16 +64,16 @@ class ColorAnalyzer:
         # Converter para HSV
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
         
-        # Calcular a média dos canais H, S e V
-        mean_h = np.mean(hsv[:, :, 0])
-        mean_s = np.mean(hsv[:, :, 1])
-        mean_v = np.mean(hsv[:, :, 2])
+        # Extrair canais individuais
+        h_chan = hsv[:, :, 0]
+        s_chan = hsv[:, :, 1]
+        v_chan = hsv[:, :, 2]
         
-        # Classificação de cor baseada em limiares HSV típicos
-        # H (Hue/Matiz): 0-180 no OpenCV
-        # S (Saturation/Saturação): 0-255
-        # V (Value/Brilho): 0-255
+        # Calcular médias globais para determinar se o objeto inteiro é neutro
+        mean_s = np.mean(s_chan)
+        mean_v = np.mean(v_chan)
         
+        # Classificação inicial para cores neutras globais
         if mean_v < 40:
             return "Preto"
         elif mean_s < 40 and mean_v > 180:
@@ -80,7 +81,16 @@ class ColorAnalyzer:
         elif mean_s < 45:
             return "Cinza"
             
-        # Matizes de cor
+        # Para objetos coloridos, filtrar pixels neutros (sombras V < 45 ou reflexos/desbotados S < 45)
+        non_neutral_mask = (v_chan >= 45) & (s_chan >= 45)
+        
+        # Se restarem pixels coloridos após a filtragem, calcula a matiz (Hue) média deles
+        if np.any(non_neutral_mask):
+            mean_h = np.mean(h_chan[non_neutral_mask])
+        else:
+            mean_h = np.mean(h_chan)
+            
+        # Classificação de cor baseada em limiares HSV típicos (H de 0 a 180 no OpenCV)
         if mean_h < 8 or mean_h > 172:
             return "Vermelho"
         elif 8 <= mean_h < 22:
@@ -244,6 +254,17 @@ class YoloEngine(PerceptionEngine):
                 self.model_path = resolved_path
                 
             print(f"[YOLO] Modelo carregado com sucesso: '{resolved_path}'")
+            
+            # Limpeza ativa da memória GPU (CUDA cache) para evitar vazamento de memória (VRAM)
+            import gc
+            gc.collect()
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                    print("[YOLO] Memória de cache da GPU (CUDA) limpa com sucesso.")
+            except ImportError:
+                pass
         except Exception as e:
             print(f"[YOLO] Falha ao alternar para o modelo '{resolved_path}': {e}")
 

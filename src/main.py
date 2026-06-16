@@ -10,6 +10,9 @@ import os
 from contextlib import asynccontextmanager
 from typing import Set, Dict, Any, Optional
 
+import cv2
+import numpy as np
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -66,7 +69,7 @@ _ros2_img_msg: Any = None
 # --- CONFIGURAÇÃO E ESTADO GLOBAL ---
 class SystemState:
     def __init__(self):
-        self.input_source_type: str = "auto"  # auto, realsense, webcam, video
+        self.input_source_type: str = "realsense" if REALSENSE_AVAILABLE else "laptop"
         self.video_file_path: str = "video.mp4"
         self.yolo_threshold: float = 0.45
         self.yolo_model_name: str = "yolov8n.pt"  # yolov8n.pt, yolov8s.pt, yolov8m.pt, custom
@@ -118,9 +121,23 @@ class ConnectionManager:
         # Serializar e enviar para todos os clientes
         payload = json.dumps(data)
         disconnected = []
-        for ws in state.websockets:
+        for ws in list(state.websockets):
             try:
                 await ws.send_text(payload)
+            except Exception:
+                disconnected.append(ws)
+                
+        for ws in disconnected:
+            self.disconnect(ws)
+
+    async def broadcast_bytes(self, data: bytes):
+        if not state.websockets:
+            return
+        
+        disconnected = []
+        for ws in list(state.websockets):
+            try:
+                await ws.send_bytes(data)
             except Exception:
                 disconnected.append(ws)
                 
@@ -154,12 +171,18 @@ def video_processing_loop():
     fps_time = time.time()
     frame_count = 0
     fps = 0.0
+    consecutive_failures = 0
+    last_attempted_yolo_model = None
 
     while state.is_running:
         with state.lock:
             current_source_type = state.input_source_type
             current_threshold = state.yolo_threshold
             current_yolo_model = state.yolo_model_name
+            current_enable_yolo = state.enable_yolo
+            current_enable_face_rec = state.enable_face_rec
+            current_video_file_path = state.video_file_path
+            current_view_mode = state.view_mode
             
         # Atualiza o limiar do YOLO se foi alterado
         if state.yolo_engine.threshold != current_threshold:
@@ -173,7 +196,8 @@ def video_processing_loop():
         elif not os.path.isabs(target_model) and not "/" in target_model and not "\\" in target_model:
             target_model = os.path.join("models", target_model)
             
-        if os.path.normpath(engine_model) != os.path.normpath(target_model):
+        if os.path.normpath(engine_model) != os.path.normpath(target_model) and target_model != last_attempted_yolo_model:
+            last_attempted_yolo_model = target_model
             state.yolo_engine.change_model(current_yolo_model)
             
         # Verifica se o dispositivo de entrada mudou
@@ -182,6 +206,7 @@ def video_processing_loop():
             if state.active_source:
                 state.active_source.release()
                 state.active_source = None
+                time.sleep(0.5)  # Delay de segurança para permitir que o SO libere o hardware da câmera antes de nova abertura
             
             # Tenta inicializar a fonte selecionada
             if current_source_type == "realsense" or (current_source_type == "auto" and REALSENSE_AVAILABLE):
@@ -199,28 +224,52 @@ def video_processing_loop():
                         print("[CORE] Auto-mode: Trocando automaticamente para FallbackSource...")
                         state.active_source = FallbackSource(source_input=0)
                         state.is_realsense_active = False
-            elif current_source_type == "webcam":
-                state.active_source = FallbackSource(source_input=0)
-                state.is_realsense_active = False
             elif current_source_type == "laptop":
-                # Câmera integrada do notebook — tenta índice 1 primeiro,
-                # pois o índice 0 geralmente é ocupado por uma câmera USB ou RealSense.
-                # Se não encontrar no índice 1, faz fallback para índice 0.
-                try:
-                    candidate = FallbackSource(source_input=1)
-                    ok, test_frame, _ = candidate.read_frames()
-                    if ok and test_frame is not None:
-                        state.active_source = candidate
-                        print("[CORE] Câmera do notebook detectada no índice 1.")
-                    else:
-                        candidate.release()
-                        raise ValueError("Índice 1 sem sinal")
-                except Exception:
-                    print("[CORE] Fallback: câmera do notebook no índice 0.")
+                # Câmera do Notebook (Integrada)
+                # Procura a primeira câmera convencional funcional nos índices 0 e 1
+                found = False
+                for idx in [0, 1]:
+                    try:
+                        print(f"[CORE] Tentando abrir câmera do notebook no índice {idx}...")
+                        candidate = FallbackSource(source_input=idx)
+                        if candidate.cap and candidate.cap.isOpened():
+                            state.active_source = candidate
+                            print(f"[CORE] Câmera do notebook ativada no índice {idx}.")
+                            found = True
+                            break
+                        if candidate:
+                            candidate.release()
+                    except Exception as e:
+                        print(f"[CORE] Erro ao testar câmera do notebook no índice {idx}: {e}")
+                
+                if not found:
+                    print("[CORE] Nenhuma câmera do notebook respondeu. Forçando índice 0.")
                     state.active_source = FallbackSource(source_input=0)
                 state.is_realsense_active = False
+            elif current_source_type == "webcam":
+                # Câmera USB Externa (Única opção para outras câmeras plugadas)
+                # Procura a câmera nos índices 1, 2, 0
+                found = False
+                for idx in [1, 2, 0]:
+                    try:
+                        print(f"[CORE] Tentando abrir câmera USB externa no índice {idx}...")
+                        candidate = FallbackSource(source_input=idx)
+                        if candidate.cap and candidate.cap.isOpened():
+                            state.active_source = candidate
+                            print(f"[CORE] Câmera USB externa ativada no índice {idx}.")
+                            found = True
+                            break
+                        if candidate:
+                            candidate.release()
+                    except Exception as e:
+                        print(f"[CORE] Erro ao testar câmera USB externa no índice {idx}: {e}")
+                
+                if not found:
+                    print("[CORE] Nenhuma câmera USB externa respondeu. Forçando índice 1.")
+                    state.active_source = FallbackSource(source_input=1)
+                state.is_realsense_active = False
             elif current_source_type == "video":
-                state.active_source = FallbackSource(source_input=state.video_file_path)
+                state.active_source = FallbackSource(source_input=current_video_file_path)
                 state.is_realsense_active = False
             elif current_source_type == "screen":
                 try:
@@ -247,44 +296,103 @@ def video_processing_loop():
         success, color_frame, depth_frame = state.active_source.read_frames()
         
         if not success or color_frame is None:
-            time.sleep(0.01)
+            consecutive_failures += 1
+            if consecutive_failures >= 30:  # ~1 segundo de falhas consecutivas
+                # Tenta reiniciar a fonte de vídeo após 10 segundos de tela preta (300 falhas consecutivas)
+                if consecutive_failures % 300 == 0:
+                    print(f"[CORE] Câmera offline há {consecutive_failures // 30} segundos. Tentando reiniciar a fonte...")
+                    if state.active_source:
+                        try:
+                            state.active_source.release()
+                        except Exception:
+                            pass
+                        state.active_source = None
+                    last_source_type = None  # Força a recriação da fonte na próxima iteração
+
+                with state.lock:
+                    is_realsense_active = state.is_realsense_active
+                
+                # Envia um payload especial de diagnóstico para o frontend
+                error_payload = {
+                    "fps": 0.0,
+                    "is_realsense": is_realsense_active,
+                    "detections": [],
+                    "view_mode": current_view_mode,
+                    "camera_error": "Câmera indisponível ou bloqueada por outro processo (ex: Teams, Zoom)."
+                }
+                
+                # Gera uma imagem preta simulando sinal fora do ar
+                black_frame = np.zeros((480, 640, 3), dtype=np.uint8)
+                cv2.putText(
+                    black_frame,
+                    "CAMERA OFFLINE / EM USO",
+                    (120, 250),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.8,
+                    (0, 0, 255),
+                    2,
+                    cv2.LINE_AA
+                )
+                _, black_jpg = cv2.imencode('.jpg', black_frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
+                black_bytes = black_jpg.tobytes()
+                
+                json_bytes = json.dumps(error_payload).encode('utf-8')
+                json_len = len(json_bytes)
+                
+                import struct
+                binary_payload = struct.pack(f">I{json_len}s", json_len, json_bytes) + black_bytes
+                
+                if main_loop is not None:
+                    asyncio.run_coroutine_threadsafe(
+                        manager.broadcast_bytes(binary_payload), 
+                        main_loop
+                    )
+                # Aguarda um intervalo maior para evitar desperdício de CPU
+                time.sleep(0.25)
+            else:
+                time.sleep(0.033)
             continue
+        else:
+            consecutive_failures = 0
             
         # Executa a inferência YOLOv8 e extrai os 3 componentes (Objeto, Cor, Distância)
         detections = []
         annotated_frame = color_frame.copy()
         
-
-            
-        if state.enable_yolo and state.yolo_engine is not None:
-            try:
-                yolo_detections = state.yolo_engine.process(color_frame, depth_frame, state.active_source)
-                annotated_frame = state.yolo_engine.draw_overlay(annotated_frame, yolo_detections)
-                detections.extend(yolo_detections)
-            except Exception as e:
-                print(f"[CORE] Erro durante inferência YOLOv8: {e}")
-                
-        # Executa o reconhecimento facial se estiver habilitado
-        if state.enable_face_rec:
-            if state.face_engine is None:
+        is_source_synthetic = getattr(state.active_source, "is_synthetic", False)
+        
+        if is_source_synthetic:
+            # Fonte sintética: injeta as detecções simuladas diretamente e pula a inferência pesada
+            synthetic_dets = getattr(state.active_source, "_synthetic_detections", [])
+            detections.extend(synthetic_dets)
+        else:
+            if current_enable_yolo and state.yolo_engine is not None:
                 try:
-                    from vision.face_engine import FaceRecognitionEngine
-                    state.face_engine = FaceRecognitionEngine()
+                    yolo_detections = state.yolo_engine.process(color_frame, depth_frame, state.active_source)
+                    annotated_frame = state.yolo_engine.draw_overlay(annotated_frame, yolo_detections)
+                    detections.extend(yolo_detections)
                 except Exception as e:
-                    print(f"[CORE] Falha ao inicializar FaceRecognitionEngine: {e}")
-            
-            if state.face_engine is not None:
-                try:
-                    face_detections = state.face_engine.process(color_frame, depth_frame, state.active_source)
-                    annotated_frame = state.face_engine.draw_overlay(annotated_frame, face_detections)
-                    detections.extend(face_detections)
-                except Exception as e:
-                    print(f"[CORE] Erro durante inferência facial: {e}")
+                    print(f"[CORE] Erro durante inferência YOLOv8: {e}")
+                    
+            # Executa o reconhecimento facial se estiver habilitado
+            if current_enable_face_rec:
+                if state.face_engine is None:
+                    try:
+                        from vision.face_engine import FaceRecognitionEngine
+                        state.face_engine = FaceRecognitionEngine()
+                    except Exception as e:
+                        print(f"[CORE] Falha ao inicializar FaceRecognitionEngine: {e}")
                 
-        # No início da iteração, capturar o tempo inicial e o modo de visualização
+                if state.face_engine is not None:
+                    try:
+                        face_detections = state.face_engine.process(color_frame, depth_frame, state.active_source)
+                        annotated_frame = state.face_engine.draw_overlay(annotated_frame, face_detections)
+                        detections.extend(face_detections)
+                    except Exception as e:
+                        print(f"[CORE] Erro durante inferência facial: {e}")
+                
+        # No início da iteração, capturar o tempo inicial
         start_time = time.time()
-        with state.lock:
-            current_view_mode = state.view_mode
 
         # Calcula o FPS
         frame_count += 1
@@ -294,35 +402,42 @@ def video_processing_loop():
             frame_count = 0
             fps_time = time.time()
 
-        # Estruturar o pacote de transmissão básico
-        payload = {
-            "fps": round(fps, 1),
-            "is_realsense": state.is_realsense_active,
-            "detections": detections,
-            "view_mode": current_view_mode
-        }
-
         try:
-            # Processa e codifica a imagem de visualização encapsulada no pipeline
-            frame_base64 = pipeline.process_view(
+            # Processa e codifica a imagem de visualização encapsulada no pipeline (em bytes brutos)
+            jpeg_bytes = pipeline.process_view_raw(
                 current_view_mode, 
                 color_frame, 
                 depth_frame, 
                 state.active_source, 
                 annotated_frame
             )
-            key_name = "color" if current_view_mode == "rgb" else current_view_mode
-            payload[f"{key_name}_frame"] = frame_base64
+            
+            with state.lock:
+                is_realsense_active = state.is_realsense_active
 
-            # Enviar dados para os clientes conectados
+            # Estruturar o pacote de metadados JSON
+            metadata = {
+                "fps": round(fps, 1),
+                "is_realsense": is_realsense_active,
+                "detections": detections,
+                "view_mode": current_view_mode
+            }
+            
+            json_bytes = json.dumps(metadata).encode('utf-8')
+            json_len = len(json_bytes)
+            
+            # Pacote Binário: [4 bytes: Big-Endian uint32 json_len] + [json_bytes] + [jpeg_bytes]
+            import struct
+            binary_payload = struct.pack(f">I{json_len}s", json_len, json_bytes) + jpeg_bytes
+
+            # Enviar dados binários para os clientes conectados
             if main_loop is not None:
                 asyncio.run_coroutine_threadsafe(
-                    manager.broadcast_json(payload), 
+                    manager.broadcast_bytes(binary_payload), 
                     main_loop
                 )
             
             # Publicação nos tópicos do ROS 2 se disponível
-            # (mensagens pré-alocadas fora do loop para reduzir pressão no GC)
             if ROS2_AVAILABLE and ros2_node is not None:
                 try:
                     if ros2_detection_pub is not None and _ros2_det_msg is not None:
