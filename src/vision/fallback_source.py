@@ -14,10 +14,11 @@ class FallbackSource(FrameSource):
     Simula o mapa de profundidade e estimativa de distâncias para testes locais.
     """
     
-    def __init__(self, source_input: Union[int, str] = 0, width: int = 640, height: int = 480):
+    def __init__(self, source_input: Union[int, str] = 0, width: int = 640, height: int = 480, allow_synthetic: bool = False):
         self.source_input = source_input
         self.width = width
         self.height = height
+        self.allow_synthetic = allow_synthetic
         
         self.cap = None
         self.last_frame = None
@@ -37,8 +38,14 @@ class FallbackSource(FrameSource):
         # Se for um caminho de vídeo, verifica se o arquivo existe
         if isinstance(self.source_input, str):
             if not os.path.exists(self.source_input):
-                print(f"[FALLBACK] Arquivo de vídeo não encontrado: {self.source_input}. Usando webcam padrão (0).")
-                self.source_input = 0
+                print(f"[FALLBACK] Arquivo de vídeo não encontrado: {self.source_input}.")
+                if self.allow_synthetic:
+                    print("[FALLBACK] Ativando modo de simulação sintética pois allow_synthetic=True.")
+                    self.is_synthetic = True
+                    return
+                else:
+                    print("[FALLBACK] Usando webcam padrão (0) pois allow_synthetic=False.")
+                    self.source_input = 0
                 
         # Caso seja índice numérico (câmera física)
         if isinstance(self.source_input, int):
@@ -85,15 +92,22 @@ class FallbackSource(FrameSource):
                     
             if self.cap is None or not self.cap.isOpened():
                 print(f"[FALLBACK] Erro crítico: Todos os backends falharam para a câmera {self.source_input}.")
-                print("[FALLBACK] Entrando automaticamente no MODO SIMULAÇÃO SINTÉTICA (Geração de quadros virtuais).")
-                self.is_synthetic = True
+                if self.allow_synthetic:
+                    print("[FALLBACK] Entrando automaticamente no MODO SIMULAÇÃO SINTÉTICA (Geração de quadros virtuais).")
+                    self.is_synthetic = True
+                else:
+                    print("[FALLBACK] Não será ativado o modo de simulação sintética para fontes físicas.")
+                    self.is_synthetic = False
         else:
             # Caso seja arquivo de vídeo
             self.cap = cv2.VideoCapture(self.source_input)
             if not self.cap.isOpened():
                 print(f"[FALLBACK] Erro ao abrir arquivo de vídeo: {self.source_input}")
-                print("[FALLBACK] Entrando automaticamente no MODO SIMULAÇÃO SINTÉTICA (Geração de quadros virtuais).")
-                self.is_synthetic = True
+                if self.allow_synthetic:
+                    print("[FALLBACK] Entrando automaticamente no MODO SIMULAÇÃO SINTÉTICA (Geração de quadros virtuais).")
+                    self.is_synthetic = True
+                else:
+                    self.is_synthetic = False
             else:
                 print(f"[FALLBACK] Arquivo de vídeo aberto com sucesso: {self.source_input}")
 
@@ -235,8 +249,11 @@ class FallbackSource(FrameSource):
                 return self.generate_synthetic_frames()
                 
             if self.cap is None or not self.cap.isOpened():
-                self.is_synthetic = True
-                return self.generate_synthetic_frames()
+                if self.allow_synthetic:
+                    self.is_synthetic = True
+                    return self.generate_synthetic_frames()
+                else:
+                    return False, None, None
                 
             ret, frame = self.cap.read()
             
@@ -246,10 +263,14 @@ class FallbackSource(FrameSource):
                 ret, frame = self.cap.read()
                 
             if not ret or frame is None:
-                # Entra no modo sintético se o vídeo/camera sumir no meio da execução
-                print("[FALLBACK] Falha de leitura contínua. Iniciando simulação sintética de segurança.")
-                self.is_synthetic = True
-                return self.generate_synthetic_frames()
+                if self.allow_synthetic:
+                    # Entra no modo sintético se o vídeo/camera sumir no meio da execução
+                    print("[FALLBACK] Falha de leitura contínua. Iniciando simulação sintética de segurança.")
+                    self.is_synthetic = True
+                    return self.generate_synthetic_frames()
+                else:
+                    print("[FALLBACK] Falha de leitura da câmera física.")
+                    return False, None, None
                 
             # Garante a resolução correta
             if frame.shape[1] != self.width or frame.shape[0] != self.height:
@@ -273,8 +294,11 @@ class FallbackSource(FrameSource):
             return True, self.last_frame, self.last_depth_raw
         except Exception as e:
             print(f"[FALLBACK] Erro crítico ao ler/processar frames da câmera: {e}")
-            self.is_synthetic = True
-            return self.generate_synthetic_frames()
+            if self.allow_synthetic:
+                self.is_synthetic = True
+                return self.generate_synthetic_frames()
+            else:
+                return False, None, None
         
     def get_distance_at(self, x: int, y: int) -> float:
         """Retorna uma distância simulada em metros para a coordenada (x, y)."""

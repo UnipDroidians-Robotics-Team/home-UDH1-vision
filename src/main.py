@@ -269,7 +269,7 @@ def video_processing_loop():
                     state.active_source = FallbackSource(source_input=1)
                 state.is_realsense_active = False
             elif current_source_type == "video":
-                state.active_source = FallbackSource(source_input=current_video_file_path)
+                state.active_source = FallbackSource(source_input=current_video_file_path, allow_synthetic=True)
                 state.is_realsense_active = False
             elif current_source_type == "screen":
                 try:
