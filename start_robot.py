@@ -304,5 +304,32 @@ def main():
         except KeyboardInterrupt:
             handle_exit()
 
+def ensure_venv():
+    """
+    Verifica se o script esta rodando dentro de um ambiente virtual.
+    Caso nao esteja e a pasta '.venv' exista, re-executa o script usando o Python do '.venv'.
+    """
+    in_venv = (sys.prefix != sys.base_prefix) or ("VIRTUAL_ENV" in os.environ)
+    if in_venv:
+        return
+
+    venv_dir = ".venv"
+    if sys.platform == "win32":
+        venv_python = os.path.join(venv_dir, "Scripts", "python.exe")
+    else:
+        venv_python = os.path.join(venv_dir, "bin", "python")
+
+    if os.path.exists(venv_python):
+        print(f"[BOOT] Detectamos execucao fora do ambiente virtual. Re-executando com '{venv_dir}'...")
+        try:
+            args = [venv_python] + sys.argv
+            if sys.platform != "win32":
+                os.execv(venv_python, args)
+            else:
+                sys.exit(subprocess.call(args))
+        except Exception as e:
+            print(f"[BOOT] Falha ao re-executar com o ambiente virtual: {e}")
+
 if __name__ == "__main__":
+    ensure_venv()
     main()
