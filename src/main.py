@@ -104,15 +104,32 @@ os.makedirs(templates_dir, exist_ok=True)
 
 # --- GERENCIADOR DE CONEXÕES WEBSOCKET ---
 class ConnectionManager:
+    def __init__(self):
+        self.has_connected = False
+
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
         state.websockets.add(websocket)
+        self.has_connected = True
         print(f"[WS] Novo cliente conectado. Total: {len(state.websockets)}")
 
     def disconnect(self, websocket: WebSocket):
         if websocket in state.websockets:
             state.websockets.remove(websocket)
             print(f"[WS] Cliente desconectado. Restantes: {len(state.websockets)}")
+            if len(state.websockets) == 0 and self.has_connected:
+                asyncio.create_task(self.shutdown_if_no_connections())
+
+    async def shutdown_if_no_connections(self):
+        await asyncio.sleep(3.0)
+        if len(state.websockets) == 0:
+            print("[SYS] Nenhum cliente conectado por mais de 3 segundos. Encerrando o servidor...")
+            import sys
+            import signal
+            if sys.platform == "win32":
+                os.kill(os.getpid(), signal.SIGTERM)
+            else:
+                os.kill(os.getpid(), signal.SIGINT)
 
     async def broadcast_json(self, data: Dict[str, Any]):
         if not state.websockets:
