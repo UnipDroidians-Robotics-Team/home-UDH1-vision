@@ -1,6 +1,6 @@
 # YOLOv8 Custom Dataset Template
 # Defina o caminho absoluto ou relativo para a raiz do seu dataset
-path: c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/datasets/custom_dataset
+path: /home/maycon/Documentos/GitHub/Computer_Vision_Unip_Droidians/datasets/custom_dataset
 
 train: images/train  # Imagens de treino (relativo a 'path')
 val: images/val      # Imagens de validação (relativo a 'path')

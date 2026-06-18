@@ -1,103 +1,130 @@
-# Guia de Treinamento de Rede Neural Personalizada (YOLOv8 + Roboflow)
+# Guia Completo: Treinamento de Modelo Personalizado (YOLOv8 + Roboflow)
 
-Este guia orienta no treinamento de um modelo de visão computacional personalizado para o **Droidians RealSense CV Stack**, permitindo que o sistema aprenda a reconhecer novos objetos específicos utilizando a plataforma **Roboflow**.
+Este guia orienta você, passo a passo, na criação de um conjunto de dados (dataset) no Roboflow, na rotulagem de imagens e no treinamento de um modelo de visão computacional personalizado (YOLOv8) para o robô **UD-H1 Droidians**.
 
 ---
 
 ## 📋 Pré-requisitos
 
-Certifique-se de que possui as dependências atualizadas no seu ambiente virtual (`.venv`):
+Certifique-se de que o seu ambiente virtual (`.venv`) está ativo e com as dependências necessárias instaladas:
+
 ```bash
+# Ativar o ambiente virtual no Linux
+source .venv/bin/activate
+
+# Instalar dependências de visão e integração
 pip install ultralytics roboflow
 ```
 
 ---
 
-## 1. Preparando seu Dataset no Roboflow
+## 🚀 Passo a Passo
 
-### Passo 1.1: Criar Conta e Novo Projeto
+### Passo 1: Preparação do Dataset no Roboflow
 
-1. Acesse o **[Roboflow](https://roboflow.com/)** e faça login (ou crie uma conta gratuita).
-2. No seu painel principal, clique em **Create New Project**.
-3. Preencha as informações:
-   - **Project Type**: Object Detection (Bounding Box).
-   - **What are you detecting?**: Nome geral dos objetos (ex: `componentes-roboticos`, `pecas-fischer`, etc.).
-   - **Project Name**: Nome do projeto (ex: `detect-droidians-parts`).
-4. Clique em **Create Project**.
-
-### Passo 1.2: Enviar e Rotular Imagens
-
-1. Arraste e solte fotos dos objetos que deseja detectar (tire fotos sob diferentes ângulos, distâncias e iluminações).
-2. Na aba **Annotate**, selecione as imagens enviadas e use a ferramenta de retângulo (tecla `B`) para desenhar caixas delimitadoras ao redor de cada objeto, associando-o ao nome da respectiva classe.
-3. Quando terminar todas as marcações, clique em **Add to Dataset** (geralmente dividindo em 70% Train, 20% Valid, 10% Test).
-
-### Passo 1.3: Gerar a Versão do Dataset
-
-1. Vá para a aba **Generate** na lateral esquerda.
-2. (Opcional) Adicione etapas de pré-processamento ou aumento de dados (como rotações, blur, ruído, etc.) para tornar o modelo mais robusto.
-3. Clique em **Generate** no topo direito da tela. O Roboflow criará a Versão 1 (ex: `v1`) do seu dataset.
+1. **Criar Conta**: Acesse o **[Roboflow](https://roboflow.com/)** e crie uma conta gratuita.
+2. **Criar Novo Projeto**:
+   - No painel principal, clique em **"Create New Project"**.
+   - Preencha as informações:
+     - **Project Type**: Object Detection (Bounding Box).
+     - **What are you detecting?**: Nome geral dos objetos (ex: `componentes-roboticos`, `copos`, `ferramentas`).
+     - **Project Name**: Nome do projeto (ex: `detect-droidians-parts`).
+   - Clique em **"Create Project"**.
+3. **Upload das Imagens**:
+   - Tire de **50 a 200 fotos** dos objetos reais sob diferentes ângulos, distâncias e condições de iluminação.
+   - Arraste e solte as fotos na área de upload do Roboflow.
+   - Clique em **"Finish Uploading"** para salvar as imagens.
 
 ---
 
-## 2. Obtendo Credenciais de Integração
+### Passo 2: Rotulagem das Imagens (Labeling)
 
-Para baixar o dataset automaticamente usando o script do projeto, você precisará de três informações:
-
-1. **Private API Key**:
-   - Clique em **Settings** no canto inferior esquerdo do Roboflow.
-   - Vá em **Workspaces** -> escolha o seu Workspace -> clique em **API Keys**.
-   - Clique em **Copy** na chave privada (**Private API Key**). *Nunca compartilhe esta chave publicamente!*
-2. **Workspace ID**: É o nome do seu workspace que aparece na URL (ex: `https://app.roboflow.com/meu-workspace/...` -> o ID é `meu-workspace`).
-3. **Project ID**: É o nome do seu projeto que aparece na URL (ex: `https://app.roboflow.com/meu-workspace/meu-projeto/...` -> o ID é `meu-projeto`).
+1. **Iniciar Anotações**: Vá para a guia **"Annotate"** no menu lateral esquerdo e selecione o lote de imagens recém-enviado.
+2. **Desenhar Caixas (Bounding Boxes)**:
+   - Clique em uma imagem para abri-la no editor.
+   - Pressione a tecla `B` ou selecione a ferramenta de caixa delimitadora no menu lateral.
+   - Desenhe caixas bem ajustadas ao redor do objeto que quer que a IA detecte.
+   - Digite ou selecione a classe correspondente (ex: `copo`, `chave_de_fenda`, `caneta`).
+3. **Concluir Lote**: Quando terminar de rotular todas as fotos, adicione-as ao conjunto de dados clicando em **"Add to Dataset"** (sugerimos a divisão padrão de **70% Train, 20% Valid e 10% Test**).
 
 ---
 
-## 3. Executando o Treinamento
+### Passo 3: Geração da Versão do Dataset
 
-Temos um script interativo no projeto que automatiza todo o download do dataset e executa o treinamento do YOLOv8 localmente.
+1. **Gerar Versão**: Vá em **"Generate"** no menu esquerdo.
+2. **Pré-processamento (Opcional)**: Você pode redimensionar as imagens para `640x640` (padrão de entrada do YOLOv8).
+3. **Aumentação de Dados (Augmentation - Opcional)**: Adicione variações (como pequenas rotações, brilho ou ruído) para ajudar a IA a aprender melhor e evitar decoreba (overfitting).
+4. **Compilar**: Clique em **"Create"** ou **"Generate"** no canto superior direito para criar a primeira versão compilada do seu dataset (Versão 1).
 
-1. Abra o terminal na pasta raiz do projeto.
-2. Certifique-se de que o seu ambiente virtual está ativado:
+---
 
-   ```powershell
-   .venv\Scripts\Activate.ps1
-   ```
+### Passo 4: Obter Chaves de Integração
 
-3. Execute o script de treinamento:
+Na página da versão do dataset gerada no Roboflow:
 
+1. Clique em **"Export Dataset"** (no canto superior direito).
+2. Escolha o formato: **YOLOv8**.
+3. Selecione a opção **"Show download code"** e clique em **"Continue"**.
+4. Copie os dados fornecidos na janela. O código exibido será semelhante a este:
+
+```python
+from roboflow import Roboflow
+rf = Roboflow(api_key="SUA_PRIVATE_API_KEY")
+project = rf.workspace("SEU_WORKSPACE").project("SEU_PROJETO")
+version = project.version(1)
+dataset = version.download("yolov8")
+```
+
+Extraia e guarde as seguintes informações contidas nesse código:
+* **Private API Key**: A sequência de texto após `api_key=`. *Atenção: Não compartilhe esta chave publicamente!*
+* **Workspace ID**: O nome do seu workspace (ex: `droidians-robotica`).
+* **Project ID**: O nome do projeto no Roboflow (ex: `detect-droidians-parts`).
+* **Version**: O número da versão do dataset (geralmente `1`).
+
+---
+
+### Passo 5: Executar o Treinamento no seu Computador
+
+O script do projeto automatiza o download e o treinamento local, detectando e usando a aceleração da sua placa de vídeo dedicada **NVIDIA RTX 4060 (CUDA)**.
+
+1. Abra o terminal na pasta raiz do projeto com o ambiente virtual ativo.
+2. Execute o assistente de treinamento centralizado do projeto:
    ```bash
-   python scripts/train_custom.py
+   python start_train.py
    ```
+3. No menu principal, digite **`2`** para selecionar a opção **"Treinamento via Roboflow"**.
+4. Insira as credenciais coletadas no **Passo 4** conforme solicitado no console:
+   - `Private API Key`
+   - `Workspace ID`
+   - `Project ID`
+   - `Versão do Dataset`
+5. Configure os parâmetros de treino (ou aperte **Enter** para usar as opções recomendadas):
+   - **Épocas**: Padrão `50` (bom equilíbrio entre tempo e precisão).
+   - **Tamanho da imagem**: Padrão `640` pixels.
+   - **Batch size**: Padrão `-1` (o YOLO testará sua placa de vídeo RTX 4060 e escolherá o melhor lote automaticamente).
 
-4. O script solicitará suas informações em tempo de execução:
-   - Digite sua **Private API Key**.
-   - Digite o **Workspace ID**.
-   - Digite o **Project ID**.
-   - Digite o número da versão (se for a primeira, digite `1` ou aperte Enter).
-   - Insira o número de épocas (ex: `50` para um treinamento básico ou `100` para melhor acurácia).
-
-O script irá:
-
-- Baixar as fotos rotuladas no formato YOLOv8 correto.
-- Iniciar o treino usando a rede pré-treinada leve do YOLOv8 Nano (`yolov8n.pt`).
-- Exportar e **copiar automaticamente** o melhor modelo gerado (`best.pt`) para o diretório `models/` do projeto.
-
-> 💡 **Dica de Performance**: Caso você possua uma placa de vídeo dedicada da NVIDIA com CUDA instalado, você pode editar a linha 128 do arquivo `scripts/train_custom.py` alterando `device="cpu"` para `device=0` para acelerar o treinamento em até 10x!
+O script vai:
+- Baixar o dataset rotulado para a pasta `datasets/`.
+- Executar o treino do YOLOv8 utilizando aceleração por GPU (CUDA).
+- Copiar automaticamente o modelo treinado final (`best.pt`) para a pasta **`models/best.pt`**.
 
 ---
 
-## 4. Testando o Modelo Customizado no Dashboard
+### Passo 6: Executar e Testar no Dashboard
 
-O **PerceptionEngine** foi otimizado para detectar automaticamente quando há um modelo personalizado no diretório `models/`.
-
-1. Inicie o sistema normalmente:
-
+1. Inicialize a interface de testes e o servidor web rodando na raiz:
    ```bash
    python start_test.py
    ```
+2. No painel de controle localizado no lado direito da tela do navegador, altere a opção **"Fonte/Pesos do YOLOv8"** para **"Modelo Personalizado (best.pt)"**.
+3. O sistema começará a rodar a detecção em tempo real usando o seu modelo personalizado treinado!
 
-2. Observe a saída do terminal. Você deverá ver uma mensagem parecida com:
+---
 
-   `[YOLO] Modelo personalizado detectado e priorizado: 'models\best.pt'`
+## 💡 Dicas de Performance e Resolução de Problemas
 
-3. Abra a interface web do dashboard. O sistema passará a detectar e traçar bounding boxes nos objetos customizados que você treinou!
+> [!TIP]
+> **Aceleração por Hardware (CUDA)**: O script detecta automaticamente a presença da GPU. O treino usando a placa dedicada RTX 4060 é até 20x mais rápido do que rodando em CPU. Certifique-se de que o driver de vídeo NVIDIA esteja atualizado.
+
+> [!WARNING]
+> **Overfitting (Decoreba)**: Se você treinar por muitas épocas (ex: 150+) com poucas fotos (menos de 30), o modelo pode decorar as imagens e falhar ao detectar o objeto na câmera real. Tente manter um dataset balanceado com fotos de fundo e ângulos variados.
