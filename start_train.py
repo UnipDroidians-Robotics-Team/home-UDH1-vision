@@ -118,16 +118,17 @@ def clean_temp_files() -> None:
 
 def organize_models() -> None:
     """
-    Verifica se existem arquivos de pesos do YOLOv8 (.pt) soltos na pasta raiz do
+    Verifica se existem arquivos de pesos do YOLO (.pt) soltos na pasta raiz do
     repositório e move-os automaticamente para o diretório de destino 'models/'.
     Garante a organização sistemática e evita poluição de arquivos grandes na raiz.
     """
     models_dir = "models"
     os.makedirs(models_dir, exist_ok=True)
-    yolo_weights = ["yolov8n.pt", "yolov8s.pt", "yolov8m.pt"]
     moved = False
-    for filename in yolo_weights:
-        if os.path.exists(filename):
+    
+    # Procura por qualquer arquivo yolo*.pt ou yolov*.pt na raiz
+    for filename in os.listdir("."):
+        if filename.startswith("yolo") and filename.endswith(".pt") and os.path.isfile(filename):
             dest = os.path.join(models_dir, filename)
             try:
                 if os.path.exists(dest):
