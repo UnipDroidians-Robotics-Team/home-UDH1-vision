@@ -273,7 +273,7 @@ def main():
                 
                 # Configurar Fonte de Vídeo
                 print(f"1. Fonte de vídeo atual: {config['source']}")
-                src = input("   Escolha: realsense, webcam, laptop, video, screen (ENTER p/ manter): ").strip()
+                src = input("   Escolha: realsense, ros_topic, webcam, laptop, video, screen (ENTER p/ manter): ").strip()
                 if src: config['source'] = src
                 
                 # Configurar Limiar de Confiança da detecção

@@ -226,7 +226,21 @@ def video_processing_loop():
                 time.sleep(0.5)  # Delay de segurança para permitir que o SO libere o hardware da câmera antes de nova abertura
             
             # Tenta inicializar a fonte selecionada
-            if current_source_type == "realsense" or (current_source_type == "auto" and REALSENSE_AVAILABLE):
+            if current_source_type == "ros_topic":
+                try:
+                    if ROS2_AVAILABLE and ros2_node is not None:
+                        from vision.ros_topic_source import RosTopicSource
+                        state.active_source = RosTopicSource(ros2_node)
+                        state.is_realsense_active = True
+                        print("[CORE] Fonte ROS Topics (Subscribers) iniciada com sucesso no Dashboard.")
+                    else:
+                        raise RuntimeError("ROS 2 não está disponível ou nó de integração não foi inicializado.")
+                except Exception as e:
+                    print(f"[CORE] Erro ao iniciar ROS Topics no Dashboard: {e}")
+                    print("[CORE] Aplicando FallbackSource (Câmera do Notebook)...")
+                    state.active_source = FallbackSource(source_input=0)
+                    state.is_realsense_active = False
+            elif current_source_type == "realsense" or (current_source_type == "auto" and REALSENSE_AVAILABLE):
                 try:
                     state.active_source = RealsenseSource()
                     state.is_realsense_active = True

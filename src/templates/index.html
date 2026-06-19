@@ -114,6 +114,7 @@
                                 <select id="input-source-select" title="Selecione a fonte de entrada de vídeo" aria-label="Fonte de Entrada de Vídeo">
                                     <option value="laptop" {% if not realsense_available %}selected{% endif %}>Câmera do Notebook (Integrada)</option>
                                     <option value="realsense" {% if realsense_available %}selected{% endif %}>Câmera do Projeto (Intel RealSense D457)</option>
+                                    <option value="ros_topic">Tópicos do ROS 2 (Compartilhado)</option>
                                     <option value="webcam">Câmera USB (Externa)</option>
                                     <option value="video">Arquivo de Vídeo (Simulado)</option>
                                     <option value="screen">Captura de Tela (Desktop)</option>

@@ -69,7 +69,18 @@ class DroidiansVisionNode(Node):
         
     def init_source(self):
         source_type = self.source_type
-        if source_type == "realsense" or (source_type == "auto" and REALSENSE_AVAILABLE):
+        if source_type == "ros_topic":
+            try:
+                from vision.ros_topic_source import RosTopicSource
+                self.active_source = RosTopicSource(self)
+                self.is_realsense_active = True
+                self.get_logger().info("[VISION] Fonte ROS Topics (Subscribers) iniciada com sucesso.")
+            except Exception as e:
+                self.get_logger().error(f"[VISION] Erro ao inicializar fonte ROS Topics: {e}")
+                self.get_logger().info("[VISION] Aplicando FallbackSource (Câmera USB comum / Simulação)...")
+                self.active_source = FallbackSource(source_input=0)
+                self.is_realsense_active = False
+        elif source_type == "realsense" or (source_type == "auto" and REALSENSE_AVAILABLE):
             try:
                 self.active_source = RealsenseSource()
                 self.is_realsense_active = True
