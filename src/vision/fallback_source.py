@@ -69,13 +69,20 @@ class FallbackSource(FrameSource):
                     self.cap = cv2.VideoCapture(self.source_input)
                     
                 if self.cap.isOpened():
+                    # Configura a resolução desejada antes de ler os frames
+                    if self.width and self.height:
+                        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+                        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+                        
                     # Warm-up e teste de leitura real de frame
                     frame_ok = False
                     for attempt in range(12):  # Tenta até 12 frames de warm-up
                         ret, test_frame = self.cap.read()
                         if ret and test_frame is not None:
                             frame_ok = True
-                            print(f"[FALLBACK] Sucesso com backend {name}! Câmera respondeu no attempt {attempt+1}.")
+                            actual_w = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                            actual_h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                            print(f"[FALLBACK] Sucesso com backend {name}! Resolução obtida: {actual_w}x{actual_h}. Câmera respondeu no attempt {attempt+1}.")
                             break
                         time.sleep(0.1)
                         

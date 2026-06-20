@@ -7,8 +7,60 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/style.css?v=5">
     <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
+    <style>
+        .header-controls-group {
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+        }
+        .fps-counter {
+            height: 28px !important;
+            box-sizing: border-box !important;
+            line-height: 26px !important;
+            display: inline-block !important;
+            padding: 0 10px !important;
+        }
+        .resolution-select-badge {
+            font-family: var(--font-header), sans-serif !important;
+            font-size: 0.9rem !important;
+            font-weight: 600 !important;
+            background: rgba(138, 43, 226, 0.08) !important;
+            border: 1px solid rgba(138, 43, 226, 0.25) !important;
+            color: #c084fc !important;
+            padding: 0 24px 0 10px !important;
+            border-radius: 30px !important;
+            outline: none !important;
+            cursor: pointer !important;
+            -webkit-appearance: none !important;
+            -moz-appearance: none !important;
+            appearance: none !important;
+            background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c084fc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+            background-repeat: no-repeat !important;
+            background-position: right 8px center !important;
+            background-size: 11px !important;
+            transition: var(--transition-smooth) !important;
+            width: auto !important;
+            max-width: fit-content !important;
+            display: inline-block !important;
+            height: 28px !important;
+            box-sizing: border-box !important;
+            line-height: 26px !important;
+        }
+        .resolution-select-badge:hover {
+            background-color: rgba(138, 43, 226, 0.15) !important;
+            border-color: rgba(138, 43, 226, 0.45) !important;
+        }
+        .resolution-select-badge:focus {
+            border-color: #c084fc !important;
+            box-shadow: 0 0 0 2px rgba(138, 43, 226, 0.25) !important;
+        }
+        .resolution-select-badge option {
+            background-color: #0f1020 !important;
+            color: var(--text-main) !important;
+        }
+    </style>
 </head>
 <body>
     <div class="app-container">
@@ -39,8 +91,16 @@
                 <!-- STREAMS GRID (LEFT COLUMN) -->
                 <section class="streams-section card">
                     <div class="card-header">
-                        <h2> feed de vídeo em tempo real</h2>
-                        <span class="fps-counter" id="fps-value">0.0 FPS</span>
+                        <h2>Vídeo em tempo real</h2>
+                        <div class="header-controls-group">
+                            <span class="fps-counter" id="fps-value">0.0 FPS</span>
+                            <select id="camera-resolution-select" class="resolution-select-badge" title="Selecione a resolução da câmera" aria-label="Resolução da Câmera">
+                                <option value="640x480">SD</option>
+                                <option value="1280x720" selected>HD</option>
+                                <option value="1920x1080">Full HD</option>
+                                <option value="3840x2160">4K</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="streams-container">
                         <!-- SINGLE MAIN STREAM BOX -->
@@ -69,31 +129,46 @@
                     </div>
                     <div class="radar-layout-container">
                         <div class="radar-canvas-wrapper">
-                            <canvas id="radar-canvas" width="480" height="280"></canvas>
+                            <canvas id="radar-canvas" width="560" height="330"></canvas>
                         </div>
                         <div class="radar-stats-panel">
-                            <h3 class="panel-section-title">Varredura de Alvos (Radar Scan)</h3>
-                            <div class="radar-stat-item">
-                                <span class="stat-label">Alvo Mais Próximo:</span>
-                                <span id="radar-closest-target" class="stat-value text-cyan">Nenhum</span>
+                            <!-- SECAO 1: VARREDURA -->
+                            <div class="radar-stats-section">
+                                <h3 class="panel-section-title">🎯 Varredura de Alvos</h3>
+                                <div class="radar-stat-grid">
+                                    <div class="radar-stat-card">
+                                        <span class="radar-stat-icon">📡</span>
+                                        <span class="radar-stat-card-label">Alvo Mais Próximo</span>
+                                        <span id="radar-closest-target" class="radar-stat-card-value text-cyan">Nenhum</span>
+                                    </div>
+                                    <div class="radar-stat-card">
+                                        <span class="radar-stat-icon">📏</span>
+                                        <span class="radar-stat-card-label">Distância</span>
+                                        <span id="radar-closest-dist" class="radar-stat-card-value text-green">—</span>
+                                    </div>
+                                    <div class="radar-stat-card radar-stat-card--wide">
+                                        <span class="radar-stat-icon">🧭</span>
+                                        <span class="radar-stat-card-label">Direção (Azimute)</span>
+                                        <span id="radar-closest-bearing" class="radar-stat-card-value">—</span>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="radar-stat-item">
-                                <span class="stat-label">Distância:</span>
-                                <span id="radar-closest-dist" class="stat-value text-green">-</span>
-                            </div>
-                            <div class="radar-stat-item">
-                                <span class="stat-label">Direção (Azimute):</span>
-                                <span id="radar-closest-bearing" class="stat-value">-</span>
-                            </div>
-                            
-                            <h3 class="panel-section-title mt-16">Telemetria do Sensor</h3>
-                            <div class="radar-stat-item">
-                                <span class="stat-label">Status da Câmera:</span>
-                                <span id="radar-sensor-status" class="stat-value text-warning">Aguardando...</span>
-                            </div>
-                            <div class="radar-stat-item">
-                                <span class="stat-label">Status de Zona:</span>
-                                <span id="radar-zone-status" class="stat-value text-green">Livre</span>
+
+                            <!-- SECAO 2: TELEMETRIA -->
+                            <div class="radar-stats-section">
+                                <h3 class="panel-section-title">📟 Telemetria do Sensor</h3>
+                                <div class="radar-stat-grid">
+                                    <div class="radar-stat-card">
+                                        <span class="radar-stat-icon">📷</span>
+                                        <span class="radar-stat-card-label">Status da Câmera</span>
+                                        <span id="radar-sensor-status" class="radar-stat-card-value text-warning">Aguardando...</span>
+                                    </div>
+                                    <div class="radar-stat-card">
+                                        <span class="radar-stat-icon">🛡️</span>
+                                        <span class="radar-stat-card-label">Status de Zona</span>
+                                        <span id="radar-zone-status" class="radar-stat-card-value text-green">Livre</span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -113,11 +188,27 @@
                             <div class="select-wrapper">
                                 <select id="input-source-select" title="Selecione a fonte de entrada de vídeo" aria-label="Fonte de Entrada de Vídeo">
                                     <option value="laptop" {% if not realsense_available %}selected{% endif %}>Câmera do Notebook (Integrada)</option>
+                                    <option value="wifi">Câmera Wi-Fi (Iriun Webcam / DroidCam)</option>
                                     <option value="realsense" {% if realsense_available %}selected{% endif %}>Câmera do Projeto (Intel RealSense D457)</option>
                                     <option value="ros_topic">Tópicos do ROS 2 (Compartilhado)</option>
                                     <option value="webcam">Câmera USB (Externa)</option>
                                     <option value="video">Arquivo de Vídeo (Simulado)</option>
                                     <option value="screen">Captura de Tela (Desktop)</option>
+                                </select>
+                            </div>
+                        </div>
+
+
+
+                        <!-- YOLO MODEL SELECT -->
+                        <div class="control-group" id="yolo-model-group">
+                            <label for="yolo-model-select" class="control-label">Modelo YOLOv8 (Pesos)</label>
+                            <div class="select-wrapper">
+                                <select id="yolo-model-select" title="Selecione os pesos do modelo YOLOv8" aria-label="Modelo YOLOv8 (Pesos)">
+                                    <option value="yolov8n.pt" selected>YOLOv8 Nano (Rápido - 3.2M)</option>
+                                    <option value="yolov8s.pt">YOLOv8 Small (Equilibrado - 11.2M)</option>
+                                    <option value="yolov8m.pt">YOLOv8 Medium (Alta Acurácia - 25.9M)</option>
+                                    <option value="custom">Modelo Personalizado (best.pt)</option>
                                 </select>
                             </div>
                         </div>
@@ -134,19 +225,6 @@
                             </label>
                         </div>
 
-                        <!-- YOLO MODEL SELECT -->
-                        <div class="control-group" id="yolo-model-group">
-                            <label for="yolo-model-select" class="control-label">Modelo YOLOv8 (Pesos)</label>
-                            <div class="select-wrapper">
-                                <select id="yolo-model-select" title="Selecione os pesos do modelo YOLOv8" aria-label="Modelo YOLOv8 (Pesos)">
-                                    <option value="yolov8n.pt" selected>YOLOv8 Nano (Rápido - 3.2M)</option>
-                                    <option value="yolov8s.pt">YOLOv8 Small (Equilibrado - 11.2M)</option>
-                                    <option value="yolov8m.pt">YOLOv8 Medium (Alta Acurácia - 25.9M)</option>
-                                    <option value="custom">Modelo Personalizado (best.pt)</option>
-                                </select>
-                            </div>
-                        </div>
-
                         <!-- FACE RECOGNITION SWITCH -->
                         <div class="control-group switch-group">
                             <div class="control-label-wrapper">
@@ -155,6 +233,30 @@
                             </div>
                             <label class="switch" for="face-rec-toggle-checkbox">
                                 <input type="checkbox" id="face-rec-toggle-checkbox" aria-label="Ativar Reconhecimento Facial">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+
+                        <!-- TRACKING SWITCH -->
+                        <div class="control-group switch-group" style="display: none;">
+                            <div class="control-label-wrapper">
+                                <label for="tracking-toggle-checkbox" class="control-label">Rastreamento de Alvos (ByteTrack)</label>
+                                <span class="control-desc">Mantém IDs estáveis quadro a quadro</span>
+                            </div>
+                            <label class="switch" for="tracking-toggle-checkbox">
+                                <input type="checkbox" id="tracking-toggle-checkbox" checked aria-label="Ativar Rastreamento de Alvos (ByteTrack)">
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+
+                        <!-- TRAJECTORY SWITCH -->
+                        <div class="control-group switch-group">
+                            <div class="control-label-wrapper">
+                                <label for="trajectory-toggle-checkbox" class="control-label">Exibir Trajetórias (Rastro)</label>
+                                <span class="control-desc">Desenha linhas de rastro de movimentação</span>
+                            </div>
+                            <label class="switch" for="trajectory-toggle-checkbox">
+                                <input type="checkbox" id="trajectory-toggle-checkbox" checked aria-label="Exibir Linhas de Trajetória">
                                 <span class="slider round"></span>
                             </label>
                         </div>
@@ -248,6 +350,6 @@
             </div>
         </main>
     </div>
-    <script src="/static/app.js?v=2"></script>
+    <script src="/static/app.js?v=5"></script>
 </body>
 </html>

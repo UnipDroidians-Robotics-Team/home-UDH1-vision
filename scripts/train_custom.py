@@ -5,6 +5,10 @@ import os
 import sys
 import shutil
 import time
+import locale
+
+# Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
+locale.getpreferredencoding = lambda: "UTF-8"
 
 def print_banner():
     print("=" * 70)

@@ -32,9 +32,34 @@
     
     // Controles
     const sourceSelect = document.getElementById("input-source-select");
+    const cameraResolutionSelect = document.getElementById("camera-resolution-select");
+
+    function adjustSelectWidth() {
+        if (!cameraResolutionSelect) return;
+        const text = cameraResolutionSelect.options[cameraResolutionSelect.selectedIndex]?.text || "HD";
+        
+        // Cria um span temporário com as mesmas propriedades tipográficas do badge para medição
+        const tempSpan = document.createElement("span");
+        tempSpan.style.fontFamily = "Outfit, Inter, sans-serif";
+        tempSpan.style.fontSize = "0.9rem";
+        tempSpan.style.fontWeight = "600";
+        tempSpan.style.visibility = "hidden";
+        tempSpan.style.position = "absolute";
+        tempSpan.style.whiteSpace = "nowrap";
+        tempSpan.textContent = text;
+        document.body.appendChild(tempSpan);
+        
+        const width = tempSpan.getBoundingClientRect().width;
+        document.body.removeChild(tempSpan);
+        
+        // Largura do texto + 34px (padding esquerdo 10px + padding direito 24px com espaço para seta)
+        cameraResolutionSelect.style.setProperty("width", `${width + 34}px`, "important");
+    }
     const yoloToggle = document.getElementById("yolo-toggle-checkbox");
     const yoloModelSelect = document.getElementById("yolo-model-select");
     const faceRecToggle = document.getElementById("face-rec-toggle-checkbox");
+    const trackingToggle = document.getElementById("tracking-toggle-checkbox");
+    const trajectoryToggle = document.getElementById("trajectory-toggle-checkbox");
     const thresholdRange = document.getElementById("threshold-range");
     const thresholdDisplay = document.getElementById("threshold-val-display");
     
@@ -44,6 +69,7 @@
     
     let socket = null;
     let reconnectInterval = 2000;
+    let radarTrails = new Map(); // uniqueId -> Array of {x, z, color, timestamp}
     let trailHistory = [];
     const MAX_TRAILS = 8;
 
@@ -168,6 +194,7 @@
         statusCameraPill.className = "status-pill status-inactive";
         statusCameraText.textContent = "Buscando Câmera...";
         trailHistory = [];
+        radarTrails.clear();
         latestDetections = [];
         
         // Reset do painel de telemetria do radar
@@ -242,15 +269,35 @@
         // 4. Renderiza a tabela de telemetria
         renderTelemetryTable(data.detections);
         
-        // 5. Atualiza dados e histórico de rastros em segundo plano (desenhados via rAF)
-        trailHistory.unshift(data.detections.map(d => ({
-            x_spatial: d.x_spatial,
-            z_spatial: d.z_spatial,
-            color: d.color,
-            class: d.class
-        })));
-        if (trailHistory.length > MAX_TRAILS) {
-            trailHistory.pop();
+        // 5. Atualiza histórico de trajetórias coloridas do Radar por ID único
+        const currentIds = new Set();
+        data.detections.forEach((det, idx) => {
+            const trackId = det.track_id !== undefined && det.track_id !== null ? det.track_id : null;
+            const uniqueId = trackId !== null ? `${det.class}_${trackId}` : `${det.class}_idx_${idx}`;
+            currentIds.add(uniqueId);
+            
+            if (!radarTrails.has(uniqueId)) {
+                radarTrails.set(uniqueId, []);
+            }
+            const pts = radarTrails.get(uniqueId);
+            pts.push({
+                x: det.x_spatial,
+                z: det.z_spatial,
+                color: det.color,
+                timestamp: Date.now()
+            });
+            if (pts.length > 15) {
+                pts.shift();
+            }
+        });
+        
+        for (const [uid, pts] of radarTrails.entries()) {
+            if (!currentIds.has(uid)) {
+                pts.shift();
+                if (pts.length === 0) {
+                    radarTrails.delete(uid);
+                }
+            }
         }
         latestDetections = data.detections;
     }
@@ -267,6 +314,8 @@
         let html = "";
         detections.forEach(det => {
             const className = det.class;
+            const trackId = det.track_id;
+            const displayClassName = trackId !== undefined && trackId !== null ? `${className} #${trackId}` : className;
             const colorName = det.color;
             const x = det.x_spatial.toFixed(2);
             const y = det.y_spatial.toFixed(2);
@@ -278,7 +327,7 @@
             
             html += `
                 <tr>
-                    <td><span class="obj-badge">${className}</span></td>
+                    <td><span class="obj-badge">${displayClassName}</span></td>
                     <td><span class="color-indicator-badge ${cssColorClass}">${colorName}</span></td>
                     <td><span class="dist-badge">[${x}, ${y}, ${z}]m (${bearing}°)</span></td>
                 </tr>
@@ -427,26 +476,45 @@
             return "#b388ff";
         };
 
-        // 2. Desenhar RASTROS HISTÓRICOS (opacidade decrescente)
-        for (let i = trailHistory.length - 1; i > 0; i--) {
-            const pastDetections = trailHistory[i];
-            const opacity = ((MAX_TRAILS - i) / MAX_TRAILS) * 0.35;
-            const ptRadius = 3.5 - (i * 0.2);
-            
-            pastDetections.forEach(det => {
-                const canvasX = cx + (det.x_spatial * pixelsPerMeter);
-                const canvasY = cy - (det.z_spatial * pixelsPerMeter);
+        // 2. Desenhar RASTROS HISTÓRICOS INDIVIDUAIS POR ID se trajetórias estiverem habilitadas
+        if (trajectoryToggle.checked) {
+            radarTrails.forEach((pts, uid) => {
+                if (pts.length < 2) return;
                 
-                if (canvasY >= 0 && canvasX >= 0 && canvasX <= w && ptRadius > 0.5) {
-                    radarCtx.shadowBlur = 4;
-                    radarCtx.fillStyle = getColorHex(det.color);
-                    radarCtx.shadowColor = getColorHex(det.color);
-                    radarCtx.globalAlpha = opacity;
-                    
-                    radarCtx.beginPath();
-                    radarCtx.arc(canvasX, canvasY, ptRadius, 0, 2 * Math.PI);
-                    radarCtx.fill();
+                const hexColor = getColorHex(pts[pts.length - 1].color);
+                
+                // Desenhar a linha conectando os pontos de rastro
+                radarCtx.beginPath();
+                const startX = cx + (pts[0].x * pixelsPerMeter);
+                const startY = cy - (pts[0].z * pixelsPerMeter);
+                radarCtx.moveTo(startX, startY);
+                
+                for (let i = 1; i < pts.length; i++) {
+                    const canvasX = cx + (pts[i].x * pixelsPerMeter);
+                    const canvasY = cy - (pts[i].z * pixelsPerMeter);
+                    radarCtx.lineTo(canvasX, canvasY);
                 }
+                
+                radarCtx.strokeStyle = hexColor;
+                radarCtx.lineWidth = 1.8;
+                radarCtx.globalAlpha = 0.25;
+                radarCtx.stroke();
+                
+                // Desenhar pequenos marcadores com fading opacity
+                pts.forEach((pt, i) => {
+                    const canvasX = cx + (pt.x * pixelsPerMeter);
+                    const canvasY = cy - (pt.z * pixelsPerMeter);
+                    const opacity = (i / pts.length) * 0.45;
+                    const r = 1.5 + (i / pts.length) * 2.0;
+                    
+                    if (canvasY >= 0 && canvasX >= 0 && canvasX <= w) {
+                        radarCtx.fillStyle = hexColor;
+                        radarCtx.globalAlpha = opacity;
+                        radarCtx.beginPath();
+                        radarCtx.arc(canvasX, canvasY, r, 0, 2 * Math.PI);
+                        radarCtx.fill();
+                    }
+                });
             });
         }
         
@@ -458,6 +526,7 @@
             const x = det.x_spatial;
             const z = det.z_spatial;
             const className = det.class;
+            const trackId = det.track_id;
             
             const canvasX = cx + (x * pixelsPerMeter);
             const canvasY = cy - (z * pixelsPerMeter);
@@ -479,8 +548,8 @@
                 
                 radarCtx.shadowBlur = 0;
                 
-                // Texto do rótulo
-                const labelText = className.toUpperCase();
+                // Texto do rótulo contendo ID se disponível
+                const labelText = trackId !== undefined && trackId !== null ? `${className.toUpperCase()} #${trackId}` : className.toUpperCase();
                 radarCtx.font = "bold 9px Inter, sans-serif";
                 const labelWidth = radarCtx.measureText(labelText).width;
                 
@@ -592,9 +661,12 @@
     // --- ENVIO DE CONFIGURAÇÃO PARA O BACKEND ---
     function saveSettings() {
         localStorage.setItem("droidians_source", sourceSelect.value);
+        localStorage.setItem("droidians_camera_resolution", cameraResolutionSelect.value);
         localStorage.setItem("droidians_yolo", yoloToggle.checked);
         localStorage.setItem("droidians_yolo_model", yoloModelSelect.value);
         localStorage.setItem("droidians_face", faceRecToggle.checked);
+        localStorage.setItem("droidians_tracking", trackingToggle.checked);
+        localStorage.setItem("droidians_trajectory", trajectoryToggle.checked);
         localStorage.setItem("droidians_threshold", thresholdRange.value);
         localStorage.setItem("droidians_view_mode", currentViewMode);
         localStorage.setItem("droidians_radar_range", radarRangeSelect.value);
@@ -603,18 +675,25 @@
 
     function loadSavedSettings() {
         const savedSource = localStorage.getItem("droidians_source");
+        const savedResolution = localStorage.getItem("droidians_camera_resolution");
         const savedYolo = localStorage.getItem("droidians_yolo");
         const savedYoloModel = localStorage.getItem("droidians_yolo_model");
         const savedFace = localStorage.getItem("droidians_face");
+        const savedTracking = localStorage.getItem("droidians_tracking");
+        const savedTrajectory = localStorage.getItem("droidians_trajectory");
         const savedThreshold = localStorage.getItem("droidians_threshold");
         const savedViewMode = localStorage.getItem("droidians_view_mode");
         const savedRadarRange = localStorage.getItem("droidians_radar_range");
         const savedFovCone = localStorage.getItem("droidians_fov_cone");
         
         if (savedSource !== null) sourceSelect.value = savedSource;
+        if (savedResolution !== null) cameraResolutionSelect.value = savedResolution;
+        adjustSelectWidth();
         if (savedYolo !== null) yoloToggle.checked = (savedYolo === "true");
         if (savedYoloModel !== null) yoloModelSelect.value = savedYoloModel;
         if (savedFace !== null) faceRecToggle.checked = (savedFace === "true");
+        trackingToggle.checked = true;
+        if (savedTrajectory !== null) trajectoryToggle.checked = (savedTrajectory === "true");
         if (savedThreshold !== null) {
             thresholdRange.value = savedThreshold;
             thresholdDisplay.textContent = `${savedThreshold}%`;
@@ -641,9 +720,12 @@
         const payload = {
             action: "update_settings",
             source: sourceSelect.value,
+            camera_resolution: cameraResolutionSelect.value,
             enable_yolo: yoloToggle.checked,
             yolo_model: yoloModelSelect.value,
             enable_face_rec: faceRecToggle.checked,
+            enable_tracking: true,
+            show_trajectory: trajectoryToggle.checked,
             threshold: parseFloat(thresholdRange.value) / 100,
             view_mode: currentViewMode
         };
@@ -685,9 +767,15 @@
 
     // --- BIND DE EVENT LISTENERS ---
     sourceSelect.addEventListener("change", sendSettings);
+    cameraResolutionSelect.addEventListener("change", function() {
+        adjustSelectWidth();
+        sendSettings();
+    });
     yoloToggle.addEventListener("change", sendSettings);
     yoloModelSelect.addEventListener("change", sendSettings);
     faceRecToggle.addEventListener("change", sendSettings);
+    trackingToggle.addEventListener("change", sendSettings);
+    trajectoryToggle.addEventListener("change", sendSettings);
     
     thresholdRange.addEventListener("input", function() {
         thresholdDisplay.textContent = `${this.value}%`;
@@ -714,5 +802,6 @@
     loadSavedSettings();
     updateFeedViewMode();
     connectWebSocket();
+    window.addEventListener("load", adjustSelectWidth);
 
 })();

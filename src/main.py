@@ -76,6 +76,9 @@ class SystemState:
         self.enable_yolo: bool = True
         self.enable_face_rec: bool = False
         self.view_mode: str = "rgb"  # rgb, depth, edge, motion
+        self.enable_tracking: bool = True
+        self.show_trajectory: bool = True
+        self.camera_resolution: str = "1280x720"
         
         self.active_source: Optional[FrameSource] = None
         self.yolo_engine: Optional[YoloEngine] = None
@@ -185,6 +188,7 @@ def video_processing_loop():
         return
 
     last_source_type = None
+    last_camera_resolution = None
     fps_time = time.time()
     frame_count = 0
     fps = 0.0
@@ -200,6 +204,9 @@ def video_processing_loop():
             current_enable_face_rec = state.enable_face_rec
             current_video_file_path = state.video_file_path
             current_view_mode = state.view_mode
+            current_enable_tracking = state.enable_tracking
+            current_show_trajectory = state.show_trajectory
+            current_camera_resolution = state.camera_resolution
             
         # Atualiza o limiar do YOLO se foi alterado
         if state.yolo_engine.threshold != current_threshold:
@@ -217,13 +224,26 @@ def video_processing_loop():
             last_attempted_yolo_model = target_model
             state.yolo_engine.change_model(current_yolo_model)
             
-        # Verifica se o dispositivo de entrada mudou
-        if current_source_type != last_source_type:
-            print(f"[CORE] Mudando fonte de vídeo para: {current_source_type}")
+        # Verifica se o dispositivo de entrada ou a resolução mudou
+        if current_source_type != last_source_type or current_camera_resolution != last_camera_resolution:
+            print(f"[CORE] Mudando fonte de vídeo para: {current_source_type} ({current_camera_resolution})")
             if state.active_source:
                 state.active_source.release()
                 state.active_source = None
                 time.sleep(0.5)  # Delay de segurança para permitir que o SO libere o hardware da câmera antes de nova abertura
+            
+            # Resetar o rastreador ao mudar de fonte para evitar salto de IDs
+            if state.yolo_engine is not None:
+                state.yolo_engine.reset_tracker()
+            
+            # Extrai largura e altura da resolução selecionada
+            w, h = 1280, 720
+            parts = current_camera_resolution.split('x')
+            if len(parts) == 2:
+                try:
+                    w, h = int(parts[0]), int(parts[1])
+                except ValueError:
+                    pass
             
             # Tenta inicializar a fonte selecionada
             if current_source_type == "ros_topic":
@@ -238,7 +258,7 @@ def video_processing_loop():
                 except Exception as e:
                     print(f"[CORE] Erro ao iniciar ROS Topics no Dashboard: {e}")
                     print("[CORE] Aplicando FallbackSource (Câmera do Notebook)...")
-                    state.active_source = FallbackSource(source_input=0)
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h)
                     state.is_realsense_active = False
             elif current_source_type == "realsense" or (current_source_type == "auto" and REALSENSE_AVAILABLE):
                 try:
@@ -248,12 +268,12 @@ def video_processing_loop():
                     print(f"[CORE] Falha ao iniciar RealSense física: {e}")
                     if current_source_type == "realsense":
                         # Forçou RealSense mas deu erro: cria Dummy/Simulador
-                        state.active_source = FallbackSource(source_input=0)
+                        state.active_source = FallbackSource(source_input=0, width=w, height=h)
                         state.is_realsense_active = False
                     else:
                         # Auto mode: fallback para webcam comum
                         print("[CORE] Auto-mode: Trocando automaticamente para FallbackSource...")
-                        state.active_source = FallbackSource(source_input=0)
+                        state.active_source = FallbackSource(source_input=0, width=w, height=h)
                         state.is_realsense_active = False
             elif current_source_type == "laptop":
                 # Câmera do Notebook (Integrada)
@@ -262,7 +282,7 @@ def video_processing_loop():
                 for idx in [0, 1]:
                     try:
                         print(f"[CORE] Tentando abrir câmera do notebook no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx)
+                        candidate = FallbackSource(source_input=idx, width=w, height=h)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
                             print(f"[CORE] Câmera do notebook ativada no índice {idx}.")
@@ -275,7 +295,7 @@ def video_processing_loop():
                 
                 if not found:
                     print("[CORE] Nenhuma câmera do notebook respondeu. Forçando índice 0.")
-                    state.active_source = FallbackSource(source_input=0)
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h)
                 state.is_realsense_active = False
             elif current_source_type == "webcam":
                 # Câmera USB Externa (Única opção para outras câmeras plugadas)
@@ -284,7 +304,7 @@ def video_processing_loop():
                 for idx in [1, 2, 0]:
                     try:
                         print(f"[CORE] Tentando abrir câmera USB externa no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx)
+                        candidate = FallbackSource(source_input=idx, width=w, height=h)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
                             print(f"[CORE] Câmera USB externa ativada no índice {idx}.")
@@ -297,10 +317,32 @@ def video_processing_loop():
                 
                 if not found:
                     print("[CORE] Nenhuma câmera USB externa respondeu. Forçando índice 1.")
-                    state.active_source = FallbackSource(source_input=1)
+                    state.active_source = FallbackSource(source_input=1, width=w, height=h)
+                state.is_realsense_active = False
+            elif current_source_type == "wifi":
+                # Câmera Wi-Fi (Iriun Webcam / DroidCam)
+                # Procura a câmera virtual gerada pelos apps nos índices 1, 2, 3, 4
+                found = False
+                for idx in [1, 2, 3, 4]:
+                    try:
+                        print(f"[CORE] Tentando conectar à câmera virtual Wi-Fi (Iriun/DroidCam) no índice {idx}...")
+                        candidate = FallbackSource(source_input=idx, width=w, height=h)
+                        if candidate.cap and candidate.cap.isOpened():
+                            state.active_source = candidate
+                            print(f"[CORE] Conexão estabelecida com sucesso com a câmera virtual no índice {idx}!")
+                            found = True
+                            break
+                        if candidate:
+                            candidate.release()
+                    except Exception as e:
+                        print(f"[CORE] Erro ao testar índice {idx}: {e}")
+                
+                if not found:
+                    print("[CORE] Nenhuma câmera virtual (Iriun/DroidCam) respondendo. Usando fallback no índice 1.")
+                    state.active_source = FallbackSource(source_input=1, width=w, height=h)
                 state.is_realsense_active = False
             elif current_source_type == "video":
-                state.active_source = FallbackSource(source_input=current_video_file_path, allow_synthetic=True)
+                state.active_source = FallbackSource(source_input=current_video_file_path, width=w, height=h, allow_synthetic=True)
                 state.is_realsense_active = False
             elif current_source_type == "screen":
                 try:
@@ -308,14 +350,15 @@ def video_processing_loop():
                     state.active_source = ScreenSource()
                 except Exception as e:
                     print(f"[CORE] Falha ao iniciar ScreenSource: {e}")
-                    state.active_source = FallbackSource(source_input=0)
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h)
                 state.is_realsense_active = False
             else:
                 # Fallback genérico caso tudo falhe
-                state.active_source = FallbackSource(source_input=0)
+                state.active_source = FallbackSource(source_input=0, width=w, height=h)
                 state.is_realsense_active = False
                 
             last_source_type = current_source_type
+            last_camera_resolution = current_camera_resolution
             frame_count = 0
             fps_time = time.time()
 
@@ -399,8 +442,14 @@ def video_processing_loop():
         else:
             if current_enable_yolo and state.yolo_engine is not None:
                 try:
-                    yolo_detections = state.yolo_engine.process(color_frame, depth_frame, state.active_source)
-                    annotated_frame = state.yolo_engine.draw_overlay(annotated_frame, yolo_detections)
+                    yolo_detections = state.yolo_engine.process(
+                        color_frame, depth_frame, state.active_source, 
+                        tracking_enabled=current_enable_tracking
+                    )
+                    annotated_frame = state.yolo_engine.draw_overlay(
+                        annotated_frame, yolo_detections, 
+                        show_trajectory=current_show_trajectory
+                    )
                     detections.extend(yolo_detections)
                 except Exception as e:
                     print(f"[CORE] Erro durante inferência YOLOv8: {e}")
@@ -630,6 +679,8 @@ async def websocket_endpoint(websocket: WebSocket):
                         state.yolo_threshold = float(cmd["threshold"])
                     if "source" in cmd:
                         state.input_source_type = str(cmd["source"])
+                    if "camera_resolution" in cmd:
+                        state.camera_resolution = str(cmd["camera_resolution"])
                     if "enable_yolo" in cmd:
                         state.enable_yolo = bool(cmd["enable_yolo"])
                     if "yolo_model" in cmd:
@@ -638,6 +689,10 @@ async def websocket_endpoint(websocket: WebSocket):
                         state.enable_face_rec = bool(cmd["enable_face_rec"])
                     if "view_mode" in cmd:
                         state.view_mode = str(cmd["view_mode"])
+                    if "enable_tracking" in cmd:
+                        state.enable_tracking = True
+                    if "show_trajectory" in cmd:
+                        state.show_trajectory = bool(cmd["show_trajectory"])
                 print(f"[WS] Configurações atualizadas: {cmd}")
                 
     except WebSocketDisconnect:

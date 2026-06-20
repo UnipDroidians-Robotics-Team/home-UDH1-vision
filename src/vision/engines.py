@@ -128,6 +128,7 @@ class DistanceEstimator:
         "backpack": 0.45,
         "handbag": 0.35,
         "umbrella": 0.80,
+        "trakinas": 0.15,
     }
     
     @staticmethod
@@ -136,7 +137,10 @@ class DistanceEstimator:
         center: Tuple[int, int], 
         class_name: str, 
         box_height: int,
-        is_simulation: bool
+        is_simulation: bool,
+        y2: Optional[int] = None,
+        frame_height: Optional[int] = None,
+        box_width: Optional[int] = None
     ) -> float:
         """
         Calcula a distância. Se for simulação, usa estimativa de tamanho.
@@ -164,12 +168,27 @@ class DistanceEstimator:
             if 0.1 < dist < 12.0:
                 return round(dist, 2)
                 
-        # --- ESTIMATIVA DE SIMULAÇÃO ---
+        # --- ESTIMATIVA DE SIMULAÇÃO / WEBCAM ---
         # Se for simulação ou se a leitura do sensor falhou (dist = 0.0)
         # Fórmula: Distância = (Altura_Real_Objeto * Distância_Focal_Simulada) / Altura_Pixel_Objeto
         # Distância focal típica simulada para 640x480 é ~500 pixels
         focal_length = 550.0
         real_h = DistanceEstimator.REAL_HEIGHTS.get(class_name, 0.35) # Default 35cm
+        
+        # Ajuste de calibração para pessoas sentadas em frente à webcam (monocular):
+        # Se for uma pessoa e a caixa de detecção tocar ou estiver próxima do limite inferior da imagem,
+        # ou se a proporção de aspecto (altura/largura) indicar um corpo cortado/sentado (geralmente < 2.0).
+        if class_name == "person":
+            is_upper_body = False
+            if y2 is not None and frame_height is not None and y2 > (frame_height - 70):
+                is_upper_body = True
+            if box_width is not None and box_width > 0:
+                aspect_ratio = box_height / box_width
+                if aspect_ratio < 2.0:
+                    is_upper_body = True
+            
+            if is_upper_body:
+                real_h = 0.65  # Altura média estimada de cabeça e tronco (pessoa sentada)
         
         est_dist = (real_h * focal_length) / max(1, box_height)
         
@@ -183,7 +202,7 @@ class YoloEngine(PerceptionEngine):
     """
     
     def __init__(self, model_path: str = "yolov8n.pt", threshold: float = 0.45):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         
         # Se for um nome simples de modelo (ex: 'yolov8n.pt'), direciona para a pasta 'models/'
         if not os.path.isabs(model_path) and not "/" in model_path and not "\\" in model_path:
@@ -206,6 +225,8 @@ class YoloEngine(PerceptionEngine):
         self.model_path = model_path
         self.threshold = threshold
         self.model = None
+        self.track_history = {}
+        self.track_ttl = {}
         
         self.init_model()
         
@@ -252,6 +273,8 @@ class YoloEngine(PerceptionEngine):
             with self.lock:
                 self.model = new_model
                 self.model_path = resolved_path
+            
+            self.reset_tracker()
                 
             print(f"[YOLO] Modelo carregado com sucesso: '{resolved_path}'")
             
@@ -268,9 +291,22 @@ class YoloEngine(PerceptionEngine):
         except Exception as e:
             print(f"[YOLO] Falha ao alternar para o modelo '{resolved_path}': {e}")
 
-    def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource) -> List[Dict[str, Any]]:
+    def reset_tracker(self) -> None:
+        """Reseta o estado do rastreador ByteTrack e limpa históricos."""
+        with self.lock:
+            if self.model is not None and hasattr(self.model, 'predictor') and self.model.predictor is not None:
+                if hasattr(self.model.predictor, 'trackers'):
+                    try:
+                        delattr(self.model.predictor, 'trackers')
+                        print("[YOLO] Rastreador resetado com sucesso.")
+                    except Exception as e:
+                        print(f"[YOLO] Erro ao resetar rastreador: {e}")
+            self.track_history.clear()
+            self.track_ttl.clear()
+
+    def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource, tracking_enabled: bool = True) -> List[Dict[str, Any]]:
         """
-        Processa o frame e retorna a lista de objetos estruturados com cor, distância e coordenadas 3D.
+        Processa o frame e retorna a lista de objetos estruturados com cor, distância, ID de rastreamento e coordenadas 3D.
         """
         # Acessa o modelo de forma thread-safe copiando a referência
         with self.lock:
@@ -289,7 +325,12 @@ class YoloEngine(PerceptionEngine):
             pass
         
         imgsz = 320 if "cpu" in device.lower() else 640
-        results = current_model(color_frame, conf=self.threshold, verbose=False, imgsz=imgsz)
+        
+        # Decide se usa predição simples ou rastreamento (ByteTrack)
+        if tracking_enabled:
+            results = current_model.track(color_frame, persist=True, tracker="bytetrack.yaml", conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz)
+        else:
+            results = current_model(color_frame, conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz)
         
         detections = []
         is_sim = hasattr(source, "source_input") # Se tiver "source_input", é a classe FallbackSource (Simulação)
@@ -310,6 +351,11 @@ class YoloEngine(PerceptionEngine):
                 cx = x1 + (x2 - x1) // 2
                 cy = y1 + (y2 - y1) // 2
                 
+                # Obtém o ID de rastreamento se disponível
+                track_id = None
+                if tracking_enabled and hasattr(box, 'id') and box.id is not None:
+                    track_id = int(box.id[0].cpu().numpy())
+                
                 # 1. Obter Cor Dominante
                 color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
                 
@@ -319,7 +365,10 @@ class YoloEngine(PerceptionEngine):
                     center=(cx, cy),
                     class_name=class_name,
                     box_height=(y2 - y1),
-                    is_simulation=is_sim
+                    is_simulation=is_sim,
+                    y2=y2,
+                    frame_height=color_frame.shape[0],
+                    box_width=(x2 - x1)
                 )
                 
                 # 3. Obter coordenadas espaciais 3D (X, Y, Z) e Azimute (Bearing)
@@ -337,6 +386,16 @@ class YoloEngine(PerceptionEngine):
                 else:
                     bearing = 0.0
                 
+                # Atualizar histórico de trajetórias para alvos rastreados
+                if track_id is not None:
+                    # Rastro a partir dos pés para pessoas, e a partir da base/centro do objeto para os demais
+                    pt = (cx, y2) if class_name == "person" else (cx, cy)
+                    if track_id not in self.track_history:
+                        self.track_history[track_id] = []
+                    self.track_history[track_id].append(pt)
+                    self.track_history[track_id] = self.track_history[track_id][-30:]  # Limita a 30 pontos
+                    self.track_ttl[track_id] = 60  # Tempo de vida de 60 frames
+                
                 detections.append({
                     "class": class_name,
                     "class_id": cls_id,
@@ -348,17 +407,73 @@ class YoloEngine(PerceptionEngine):
                     "x_spatial": round(x_spatial, 2),
                     "y_spatial": round(y_spatial, 2),
                     "z_spatial": round(z_spatial, 2),
-                    "bearing": round(bearing, 1)
+                    "bearing": round(bearing, 1),
+                    "track_id": track_id
                 })
+        
+        # Gerenciamento de TTL para limpar histórico de tracks inativos
+        if tracking_enabled:
+            current_ids = {det["track_id"] for det in detections if det["track_id"] is not None}
+            expired_ids = []
+            for tid in list(self.track_history.keys()):
+                if tid not in current_ids:
+                    self.track_ttl[tid] = self.track_ttl.get(tid, 0) - 1
+                    if self.track_ttl[tid] <= 0:
+                        expired_ids.append(tid)
+            for tid in expired_ids:
+                if tid in self.track_history:
+                    del self.track_history[tid]
+                if tid in self.track_ttl:
+                    del self.track_ttl[tid]
                 
         return detections
 
-    def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]]) -> np.ndarray:
+    def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]], show_trajectory: bool = True) -> np.ndarray:
         """
-        Desenha as caixas delimitadoras e o texto contendo "Objeto | Cor | Coordenadas XYZ" no frame.
+        Desenha as caixas delimitadoras, o rastro de trajetória e o texto contendo "Objeto #ID | Cor | Coordenadas XYZ" no frame.
         """
         annotated_frame = color_frame.copy()
         
+        # 1. Desenhar trajetórias (fundo do overlay) se show_trajectory estiver ativado
+        if show_trajectory and len(self.track_history) > 0:
+            mask = np.zeros_like(annotated_frame)
+            
+            color_map = {
+                "Vermelho": (0, 0, 255),
+                "Laranja": (0, 165, 255),
+                "Amarelo": (0, 255, 255),
+                "Verde": (0, 255, 0),
+                "Azul": (255, 229, 0), # BGR ciano/azul
+                "Roxo": (255, 0, 128),
+                "Preto": (80, 80, 80),
+                "Branco": (255, 255, 255),
+                "Cinza": (128, 128, 128)
+            }
+            
+            for det in results:
+                track_id = det.get("track_id")
+                if track_id is not None and track_id in self.track_history:
+                    pts = self.track_history[track_id]
+                    if len(pts) > 1:
+                        det_color = color_map.get(det["color"], (0, 255, 255))
+                        for i in range(1, len(pts)):
+                            p1 = pts[i - 1]
+                            p2 = pts[i]
+                            alpha = float(i) / len(pts)
+                            thickness = int(1 + 2 * alpha)
+                            
+                            cv2.line(mask, p1, p2, det_color, thickness, cv2.LINE_AA)
+                            if i == len(pts) - 1 or i % 5 == 0:
+                                cv2.circle(mask, p2, 2, det_color, -1, cv2.LINE_AA)
+            
+            mask_gray = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
+            active_pixels = mask_gray > 0
+            if np.any(active_pixels):
+                annotated_frame[active_pixels] = cv2.addWeighted(
+                    mask, 0.7, annotated_frame, 0.3, 0
+                )[active_pixels]
+        
+        # 2. Desenhar caixas delimitadoras e rótulos
         for det in results:
             x1, y1, x2, y2 = det["box"]
             cls_name = det["class"]
@@ -367,9 +482,13 @@ class YoloEngine(PerceptionEngine):
             x_sp = det["x_spatial"]
             y_sp = det["y_spatial"]
             z_sp = det["z_spatial"]
+            track_id = det.get("track_id")
             
-            # Formatar o texto exibindo o nome do objeto, cor e as coordenadas espaciais
-            label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+            # Formatar o texto exibindo o nome do objeto, opcionalmente ID de rastreamento, cor e as coordenadas espaciais
+            if track_id is not None:
+                label = f"{cls_name.upper()} #{track_id} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+            else:
+                label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
             
             # Escolher cor do overlay (Verde Neon)
             overlay_color = (0, 255, 0)

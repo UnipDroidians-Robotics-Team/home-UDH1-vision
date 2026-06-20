@@ -14,6 +14,10 @@ import os
 import sys
 import subprocess
 import shutil
+import locale
+
+# Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
+locale.getpreferredencoding = lambda: "UTF-8"
 
 def clear_terminal():
     """Limpa a tela do terminal de acordo com a plataforma (Windows ou Linux/macOS)."""

@@ -4,6 +4,10 @@
 import os
 import sys
 import shutil
+import locale
+
+# Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
+locale.getpreferredencoding = lambda: "UTF-8"
 
 def print_banner():
     print("=" * 70)
@@ -85,7 +89,22 @@ def main():
             imgsz=imgsz,
             batch=batch,
             workers=2,     # otimizado para windows
-            device=train_device
+            device=train_device,
+            # Parâmetros otimizados para evitar overfitting em datasets muito pequenos:
+            optimizer="AdamW",
+            lr0=0.001,
+            lrf=0.01,
+            weight_decay=0.0005,
+            # Augmentation agressiva para maximizar a generalização com poucas imagens:
+            degrees=15.0,      # Rotaciona imagens levemente
+            translate=0.1,     # Deslocamento
+            scale=0.5,         # Zoom in / zoom out aleatório
+            shear=2.0,         # Cisalhamento
+            flipud=0.5,        # Permite virar de ponta cabeça (biscoito em qualquer rotação)
+            fliplr=0.5,        # Espelhamento horizontal
+            mosaic=1.0,        # Combina 4 imagens em uma (aumenta variedade de fundos)
+            mixup=0.15,        # Mistura imagens de treino
+            close_mosaic=10    # Desliga mosaic nas últimas 10 épocas para refinar bordas
         )
         
         print("\n" + "=" * 70)

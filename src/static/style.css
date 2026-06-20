@@ -54,7 +54,7 @@ body {
 }
 
 .app-container {
-    max-width: 1440px;
+    max-width: 1600px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -161,7 +161,7 @@ body {
 /* Main Grid Layout */
 .app-main-grid {
     display: grid;
-    grid-template-columns: 1fr 380px;
+    grid-template-columns: 1fr 360px;
     gap: 24px;
     align-items: stretch;
 }
@@ -215,9 +215,10 @@ body {
     gap: 20px;
 }
 
-/* O card de streams se ajusta a altura natural do feed */
+/* O card de streams se ajusta a altura natural do feed e possui espaçamento customizado */
 .streams-section.card {
     height: auto;
+    padding: 30px 35px;
 }
 
 .card:hover {
@@ -352,16 +353,16 @@ body {
     justify-content: center;
     align-items: center;
     width: 100%;
-    aspect-ratio: 640 / 488; /* Aumenta a altura proporcional em exatamente 8px para evitar cortes no feed */
+    aspect-ratio: 18 / 13; /* Mantém a proporção de 18:13 solicitada */
 }
 
 /* Restrições de altura baseadas no layout dinâmico dos feeds */
 .streams-container.columns-1 .canvas-wrapper {
-    max-height: calc(100vh - 250px);
+    max-height: calc(100vh - 120px);
 }
 
 .streams-container.columns-2 .canvas-wrapper {
-    max-height: calc(100vh - 250px);
+    max-height: calc(100vh - 120px);
 }
 
 .streams-container.columns-4 .canvas-wrapper {
@@ -371,7 +372,7 @@ body {
 .video-feed {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
     display: block;
     transition: var(--transition-smooth);
 }
@@ -395,6 +396,51 @@ body {
     color: var(--color-secondary);
     padding: 4px 10px;
     border-radius: 30px;
+}
+
+.header-controls-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.resolution-select-badge {
+    font-family: var(--font-header) !important;
+    font-size: 0.9rem !important;
+    font-weight: 600 !important;
+    background: rgba(138, 43, 226, 0.08) !important;
+    border: 1px solid rgba(138, 43, 226, 0.25) !important;
+    color: #c084fc !important;
+    padding: 4px 28px 4px 12px !important;
+    border-radius: 30px !important;
+    outline: none !important;
+    cursor: pointer !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c084fc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 10px center !important;
+    background-size: 12px !important;
+    transition: var(--transition-smooth) !important;
+    width: auto !important;
+    max-width: fit-content !important;
+    display: inline-block !important;
+}
+
+.resolution-select-badge:hover {
+    background-color: rgba(138, 43, 226, 0.15) !important;
+    border-color: rgba(138, 43, 226, 0.45) !important;
+}
+
+.resolution-select-badge:focus {
+    border-color: #c084fc !important;
+    box-shadow: 0 0 0 2px rgba(138, 43, 226, 0.25) !important;
+}
+
+.resolution-select-badge option {
+    background-color: #0f1020 !important;
+    color: var(--text-main) !important;
 }
 
 /* Badge tecnologia nos painéis de stream */
@@ -692,8 +738,8 @@ input:checked + .slider:before {
 
 .telemetry-table-wrapper {
     flex: 1;
+    min-height: 200px;
     overflow-y: auto;
-    min-height: 180px;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     background: rgba(10, 11, 16, 0.4);
@@ -816,7 +862,7 @@ input:checked + .slider:before {
 }
 
 .radar-canvas-wrapper {
-    flex: 0 0 480px;
+    flex: 0 0 560px;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -828,41 +874,87 @@ input:checked + .slider:before {
 
 .radar-stats-panel {
     flex: 1;
-    max-width: 500px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+.radar-stats-section {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    background: rgba(10, 11, 16, 0.4);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    padding: 16px 20px;
 }
 
 .panel-section-title {
     font-family: var(--font-header);
-    font-size: 0.85rem;
-    font-weight: 600;
-    letter-spacing: 1px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 1.2px;
     text-transform: uppercase;
     color: var(--text-muted);
     border-left: 3px solid var(--color-primary);
     padding-left: 8px;
-    margin-bottom: 2px;
-    margin-top: 4px;
+    margin: 0;
 }
 
-.radar-stat-item {
+.radar-stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+/* Card wide ocupa toda a linha */
+.radar-stat-card--wide {
+    grid-column: 1 / -1;
+}
+
+.radar-stat-card {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.02);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.025);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     transition: var(--transition-smooth);
+    min-width: 0;
 }
 
-.radar-stat-item:hover {
+.radar-stat-card:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(138, 43, 226, 0.3);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+
+.radar-stat-icon {
+    font-size: 1rem;
+    line-height: 1;
+    margin-bottom: 2px;
+}
+
+.radar-stat-card-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    width: 100%;
+}
+
+.radar-stat-card-value {
+    font-family: var(--font-header);
+    font-size: 0.95rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    width: 100%;
+}
+
+.radar-stat-card:hover {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(138, 43, 226, 0.25);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
