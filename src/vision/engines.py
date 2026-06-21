@@ -204,6 +204,9 @@ class YoloEngine(PerceptionEngine):
     def __init__(self, model_path: str = "yolov8n.pt", threshold: float = 0.45):
         self.lock = threading.RLock()
         
+        if model_path == "custom":
+            model_path = os.path.join("models", "best.pt")
+            
         # Se for um nome simples de modelo (ex: 'yolov8n.pt'), direciona para a pasta 'models/'
         if not os.path.isabs(model_path) and not "/" in model_path and not "\\" in model_path:
             os.makedirs("models", exist_ok=True)
@@ -309,9 +312,11 @@ class YoloEngine(PerceptionEngine):
         """Reseta o estado do rastreador ByteTrack e limpa históricos."""
         with self.lock:
             if self.model is not None and hasattr(self.model, 'predictor') and self.model.predictor is not None:
-                if hasattr(self.model.predictor, 'trackers'):
+                if hasattr(self.model.predictor, 'trackers') and self.model.predictor.trackers:
                     try:
-                        delattr(self.model.predictor, 'trackers')
+                        for tracker in self.model.predictor.trackers:
+                            if tracker is not None:
+                                tracker.reset()
                         print("[YOLO] Rastreador resetado com sucesso.")
                     except Exception as e:
                         print(f"[YOLO] Erro ao resetar rastreador: {e}")
@@ -375,10 +380,18 @@ class YoloEngine(PerceptionEngine):
                 # 1. Obter Cor Dominante
                 color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
                 
-                # Validação de cor para pacotes de Trakinas (focos de falsos positivos em fundo/neutro)
+                # Validação de tamanho e cor para pacotes de Trakinas (evita falsos positivos em braços, pernas ou fundo)
                 if "trakinas" in class_name.lower():
+                    box_width = x2 - x1
+                    box_height = y2 - y1
+                    frame_h, frame_w = color_frame.shape[:2]
+                    
+                    # 1. Filtro de tamanho máximo relativo ao frame (relaxado para permitir close-ups)
+                    if box_height > frame_h * 0.80 or box_width > frame_w * 0.80:
+                        continue
+                        
+                    # 2. Filtro de cor dominante neutra
                     if color_name in ["Preto", "Branco", "Cinza", "Indefinida"]:
-                        # Desconsidera detecções neutras como falsos positivos
                         continue
                 
                 # 2. Obter Distância (sensor RealSense ou estimativa)
@@ -695,10 +708,16 @@ class RoboflowEngine(PerceptionEngine):
                 # 1. Obter Cor Dominante
                 color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
                 
-                # Validação de cor para pacotes de Trakinas (focos de falsos positivos em fundo/neutro)
+                # Validação de tamanho e cor para pacotes de Trakinas (evita falsos positivos em braços, pernas ou fundo)
                 if "trakinas" in class_name.lower():
+                    frame_h, frame_w = color_frame.shape[:2]
+                    
+                    # 1. Filtro de tamanho máximo relativo ao frame (relaxado para permitir close-ups)
+                    if h > frame_h * 0.80 or w > frame_w * 0.80:
+                        continue
+                        
+                    # 2. Filtro de cor dominante neutra
                     if color_name in ["Preto", "Branco", "Cinza", "Indefinida"]:
-                        # Desconsidera detecções neutras como falsos positivos
                         continue
                 
                 # 2. Obter Distância (sensor RealSense ou estimativa)

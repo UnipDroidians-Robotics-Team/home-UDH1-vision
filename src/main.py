@@ -90,6 +90,7 @@ class SystemState:
         self.inference_worker: Optional[Any] = None
         self.is_running: bool = False
         self.is_realsense_active: bool = False
+        self.is_switching_source: bool = False
         
         # Threads
         self.thread: Optional[threading.Thread] = None
@@ -290,6 +291,221 @@ def get_video_device_name(idx: int) -> str:
     return ""
 
 
+def make_loading_frame(w: int, h: int, source_type: str, resolution: str) -> np.ndarray:
+    """Gera um frame de transição animado para quando a câmera está trocando."""
+    # Fundo escuro azulado
+    frame = np.zeros((h, w, 3), dtype=np.uint8)
+    frame[:] = (42, 23, 15)  # BGR (#0f172a)
+    
+    # Borda azul neon
+    cv2.rectangle(frame, (8, 8), (w - 8, h - 8), (255, 140, 0), 2, cv2.LINE_AA)
+    cv2.rectangle(frame, (10, 10), (w - 10, h - 10), (255, 70, 0), 1, cv2.LINE_AA)
+    
+    # Spinner circular
+    center = (w // 2, h // 2 - 50)
+    radius = 35
+    cv2.circle(frame, center, radius, (55, 40, 30), 3, cv2.LINE_AA)
+    
+    # Ponteiro giratório baseado no tempo atual
+    angle = int((time.time() * 250) % 360)
+    import math
+    rad = math.radians(angle)
+    end_x = int(center[0] + radius * math.cos(rad))
+    end_y = int(center[1] + radius * math.sin(rad))
+    cv2.line(frame, center, (end_x, end_y), (0, 220, 255), 4, cv2.LINE_AA)
+    cv2.circle(frame, center, 4, (0, 220, 255), -1, cv2.LINE_AA)
+    
+    # Textos centralizados
+    text_primary = "CONECTANDO DISPOSITIVO"
+    text_secondary = f"Carregando: {source_type.upper()} ({resolution})"
+    text_hint = "Por favor, aguarde..."
+    
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    
+    # Efeito piscante no hint
+    hint_color = (180, 180, 180)
+    if int(time.time() * 2) % 2 == 0:
+        hint_color = (100, 100, 100)
+        
+    size_p = cv2.getTextSize(text_primary, font, 0.7, 2)[0]
+    size_s = cv2.getTextSize(text_secondary, font, 0.6, 1)[0]
+    size_h = cv2.getTextSize(text_hint, font, 0.5, 1)[0]
+    
+    cv2.putText(frame, text_primary, (w // 2 - size_p[0] // 2, h // 2 + 30), font, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.putText(frame, text_secondary, (w // 2 - size_s[0] // 2, h // 2 + 70), font, 0.6, (220, 220, 0), 1, cv2.LINE_AA)
+    cv2.putText(frame, text_hint, (w // 2 - size_h[0] // 2, h // 2 + 105), font, 0.5, hint_color, 1, cv2.LINE_AA)
+    
+    return frame
+
+
+def change_source_async_task(
+    old_source: Optional[FrameSource],
+    target_source_type: str,
+    target_resolution: str,
+    video_file_path: str,
+    camera_fps: int,
+    w: int,
+    h: int
+):
+    """
+    Função executada em thread separada para liberar a fonte anterior
+    e inicializar a nova fonte de vídeo sem travar a thread de loop principal.
+    """
+    print(f"[CORE-ASYNC] Iniciando troca de fonte para: {target_source_type} em background...")
+    
+    # 1. Liberação assíncrona da fonte antiga
+    if old_source:
+        try:
+            print("[CORE-ASYNC] Fechando e liberando dispositivo anterior...")
+            old_source.release()
+        except Exception as e:
+            print(f"[CORE-ASYNC] Erro ao liberar fonte anterior: {e}")
+        time.sleep(0.3)  # Delay rápido de segurança para liberação física no SO
+
+    # 2. Inicialização da nova fonte
+    new_source = None
+    is_realsense = False
+    
+    try:
+        if target_source_type == "ros_topic":
+            if ROS2_AVAILABLE and ros2_node is not None:
+                from vision.ros_topic_source import RosTopicSource
+                new_source = RosTopicSource(ros2_node)
+                is_realsense = True
+                print("[CORE-ASYNC] Fonte ROS Topics iniciada com sucesso.")
+            else:
+                raise RuntimeError("ROS 2 não está disponível.")
+        elif target_source_type == "realsense" or (target_source_type == "auto" and REALSENSE_AVAILABLE):
+            try:
+                new_source = RealsenseSource(width=w, height=h, fps=camera_fps)
+                is_realsense = True
+            except Exception as e:
+                print(f"[CORE-ASYNC] Falha ao iniciar RealSense física: {e}")
+                if target_source_type == "realsense":
+                    laptop_idx = 1
+                    for idx in range(10):
+                        name = get_video_device_name(idx)
+                        if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back"]):
+                            laptop_idx = idx
+                            break
+                    new_source = FallbackSource(source_input=laptop_idx, width=w, height=h, fps=camera_fps)
+                    is_realsense = False
+                else:
+                    new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+                    is_realsense = False
+        elif target_source_type == "laptop":
+            found = False
+            target_indices = []
+            for idx in range(10):
+                name = get_video_device_name(idx)
+                if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back", "laptop"]):
+                    if not any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual", "realsense"]):
+                        target_indices.append(idx)
+            
+            if not target_indices:
+                target_indices = [1, 2]
+                        
+            for idx in target_indices:
+                try:
+                    print(f"[CORE-ASYNC] Tentando abrir câmera do notebook no índice {idx}...")
+                    candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
+                    if candidate.cap and candidate.cap.isOpened():
+                        new_source = candidate
+                        found = True
+                        break
+                    if candidate:
+                        candidate.release()
+                except Exception as e:
+                    print(f"[CORE-ASYNC] Erro no índice {idx}: {e}")
+            
+            if not found:
+                new_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
+            is_realsense = False
+        elif target_source_type == "webcam":
+            found = False
+            target_indices = []
+            for idx in range(10):
+                name = get_video_device_name(idx)
+                if name:
+                    is_virtual = any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual"])
+                    is_integrated = any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back", "laptop"])
+                    is_realsense = "realsense" in name.lower()
+                    if not is_virtual and not is_integrated and not is_realsense:
+                        target_indices.append(idx)
+            
+            if not target_indices:
+                target_indices = [2]
+                        
+            for idx in target_indices:
+                try:
+                    print(f"[CORE-ASYNC] Tentando abrir câmera USB externa no índice {idx}...")
+                    candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
+                    if candidate.cap and candidate.cap.isOpened():
+                        new_source = candidate
+                        found = True
+                        break
+                    if candidate:
+                        candidate.release()
+                except Exception as e:
+                    print(f"[CORE-ASYNC] Erro no índice {idx}: {e}")
+            
+            if not found:
+                new_source = FallbackSource(source_input=2, width=w, height=h, fps=camera_fps)
+            is_realsense = False
+        elif target_source_type == "wifi":
+            found = False
+            target_indices = []
+            for idx in range(10):
+                name = get_video_device_name(idx)
+                if name and any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual"]):
+                    target_indices.append(idx)
+            
+            if not target_indices:
+                target_indices = [0]
+                        
+            for idx in target_indices:
+                try:
+                    print(f"[CORE-ASYNC] Tentando conectar à câmera virtual Wi-Fi no índice {idx}...")
+                    candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
+                    if candidate.cap and candidate.cap.isOpened():
+                        new_source = candidate
+                        found = True
+                        break
+                    if candidate:
+                        candidate.release()
+                except Exception as e:
+                    print(f"[CORE-ASYNC] Erro no índice {idx}: {e}")
+            
+            if not found:
+                new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+            is_realsense = False
+        elif target_source_type == "video":
+            new_source = FallbackSource(source_input=video_file_path, width=w, height=h, allow_synthetic=True, fps=camera_fps)
+            is_realsense = False
+        elif target_source_type == "screen":
+            try:
+                from vision.screen_source import ScreenSource
+                new_source = ScreenSource()
+            except Exception as e:
+                print(f"[CORE-ASYNC] Falha ao iniciar ScreenSource: {e}")
+                new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+            is_realsense = False
+        else:
+            new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+            is_realsense = False
+    except Exception as e:
+        print(f"[CORE-ASYNC] Erro catastrófico ao criar nova fonte: {e}")
+        new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+        is_realsense = False
+
+    # 3. Atualiza o estado global
+    with state.lock:
+        state.active_source = new_source
+        state.is_realsense_active = is_realsense
+        state.is_switching_source = False
+    print(f"[CORE-ASYNC] Troca de fonte finalizada! Nova fonte ativa: {target_source_type}")
+
+
 # --- LOOP DE PROCESSAMENTO DE VÍDEO EM SEGUNDO PLANO ---
 def video_processing_loop():
     """
@@ -358,23 +574,17 @@ def video_processing_loop():
             else:
                 from vision.engines import RoboflowEngine
                 if isinstance(state.yolo_engine, RoboflowEngine):
-                    state.yolo_engine = YoloEngine(model_path=current_yolo_model, threshold=state.yolo_threshold)
+                    state.yolo_engine = YoloEngine(model_path=target_model, threshold=state.yolo_threshold)
                 else:
-                    state.yolo_engine.change_model(current_yolo_model)
+                    state.yolo_engine.change_model(target_model)
             
-        # Verifica se o dispositivo de entrada ou a resolução mudou
-        if current_source_type != last_source_type or current_camera_resolution != last_camera_resolution:
-            print(f"[CORE] Mudando fonte de vídeo para: {current_source_type} ({current_camera_resolution})")
-            if state.active_source:
-                state.active_source.release()
-                state.active_source = None
-                time.sleep(0.5)  # Delay de segurança para permitir que o SO libere o hardware da câmera antes de nova abertura
-            
-            # Resetar o rastreador ao mudar de fonte para evitar salto de IDs
+        # Verifica se o dispositivo de entrada ou a resolução mudou e se não há uma troca em andamento
+        if (current_source_type != last_source_type or current_camera_resolution != last_camera_resolution) and not state.is_switching_source:
+            # Reseta o rastreador
             if state.yolo_engine is not None:
                 state.yolo_engine.reset_tracker()
             
-            # Extrai largura e altura da resolução selecionada
+            # Configura os parâmetros de resolução e FPS
             w, h = 1280, 720
             parts = current_camera_resolution.split('x')
             if len(parts) == 2:
@@ -383,172 +593,73 @@ def video_processing_loop():
                 except ValueError:
                     pass
             
-            # Determina o FPS da câmera e FPS alvo (60 FPS para SD, arquivos de vídeo, capturas ou wifi)
             camera_fps = 60 if (w <= 640 or current_source_type in ["video", "screen", "wifi"]) else 30
             with state.lock:
                 state.target_fps = camera_fps
-            print(f"[CORE] Configurando taxa de amostragem da câmera para {camera_fps} FPS (Alvo: {camera_fps} FPS)")
+                state.is_switching_source = True
             
-            # Tenta inicializar a fonte selecionada
-            if current_source_type == "ros_topic":
-                try:
-                    if ROS2_AVAILABLE and ros2_node is not None:
-                        from vision.ros_topic_source import RosTopicSource
-                        state.active_source = RosTopicSource(ros2_node)
-                        state.is_realsense_active = True
-                        print("[CORE] Fonte ROS Topics (Subscribers) iniciada com sucesso no Dashboard.")
-                    else:
-                        raise RuntimeError("ROS 2 não está disponível ou nó de integração não foi inicializado.")
-                except Exception as e:
-                    print(f"[CORE] Erro ao iniciar ROS Topics no Dashboard: {e}")
-                    print("[CORE] Aplicando FallbackSource (Câmera do Notebook)...")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
-                    state.is_realsense_active = False
-            elif current_source_type == "realsense" or (current_source_type == "auto" and REALSENSE_AVAILABLE):
-                try:
-                    state.active_source = RealsenseSource(width=w, height=h, fps=camera_fps)
-                    state.is_realsense_active = True
-                except Exception as e:
-                    print(f"[CORE] Falha ao iniciar RealSense física: {e}")
-                    if current_source_type == "realsense":
-                        # Fallback inteligente para câmera integrada (laptop)
-                        laptop_idx = 1
-                        for idx in range(10):
-                            name = get_video_device_name(idx)
-                            if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back"]):
-                                laptop_idx = idx
-                                break
-                        state.active_source = FallbackSource(source_input=laptop_idx, width=w, height=h, fps=camera_fps)
-                        state.is_realsense_active = False
-                    else:
-                        # Auto mode: fallback para webcam comum
-                        print("[CORE] Auto-mode: Trocando automaticamente para FallbackSource...")
-                        state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
-                        state.is_realsense_active = False
-            elif current_source_type == "laptop":
-                # Câmera do Notebook (Integrada)
-                found = False
-                target_indices = []
-                # Filtra dispositivos que contêm palavras-chave de câmera integrada e exclui câmeras virtuais e RealSense
-                for idx in range(10):
-                    name = get_video_device_name(idx)
-                    if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back", "laptop"]):
-                        if not any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual", "realsense"]):
-                            target_indices.append(idx)
-                
-                # Se nenhuma câmera foi detectada pelo nome, tenta os índices típicos de câmera integrada (1 e 2)
-                if not target_indices:
-                    target_indices = [1, 2]
-                            
-                for idx in target_indices:
-                    try:
-                        print(f"[CORE] Tentando abrir câmera do notebook no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
-                        if candidate.cap and candidate.cap.isOpened():
-                            state.active_source = candidate
-                            dev_name = get_video_device_name(idx)
-                            print(f"[CORE] Câmera do notebook ativada no índice {idx} ({dev_name}).")
-                            found = True
-                            break
-                        if candidate:
-                            candidate.release()
-                    except Exception as e:
-                        print(f"[CORE] Erro ao testar câmera do notebook no índice {idx}: {e}")
-                
-                if not found:
-                    print("[CORE] Nenhuma câmera do notebook respondeu. Usando fallback forçado no índice 1.")
-                    state.active_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
-                state.is_realsense_active = False
-            elif current_source_type == "webcam":
-                # Câmera USB (Externa)
-                found = False
-                target_indices = []
-                # Filtra dispositivos externos (não virtuais, não integrados e não RealSense)
-                for idx in range(10):
-                    name = get_video_device_name(idx)
-                    if name:
-                        is_virtual = any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual"])
-                        is_integrated = any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back", "laptop"])
-                        is_realsense = "realsense" in name.lower()
-                        if not is_virtual and not is_integrated and not is_realsense:
-                            target_indices.append(idx)
-                
-                if not target_indices:
-                    target_indices = [2]
-                            
-                for idx in target_indices:
-                    try:
-                        print(f"[CORE] Tentando abrir câmera USB externa no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
-                        if candidate.cap and candidate.cap.isOpened():
-                            state.active_source = candidate
-                            dev_name = get_video_device_name(idx)
-                            print(f"[CORE] Câmera USB externa ativada no índice {idx} ({dev_name}).")
-                            found = True
-                            break
-                        if candidate:
-                            candidate.release()
-                    except Exception as e:
-                        print(f"[CORE] Erro ao testar câmera USB externa no índice {idx}: {e}")
-                
-                if not found:
-                    print("[CORE] Nenhuma câmera USB externa respondeu. Usando fallback forçado no índice 2.")
-                    state.active_source = FallbackSource(source_input=2, width=w, height=h, fps=camera_fps)
-                state.is_realsense_active = False
-            elif current_source_type == "wifi":
-                # Câmera Wi-Fi (Iriun Webcam / DroidCam)
-                found = False
-                target_indices = []
-                for idx in range(10):
-                    name = get_video_device_name(idx)
-                    if name and any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual"]):
-                        target_indices.append(idx)
-                
-                if not target_indices:
-                    target_indices = [0]
-                            
-                for idx in target_indices:
-                    try:
-                        print(f"[CORE] Tentando conectar à câmera virtual Wi-Fi (Iriun/DroidCam) no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
-                        if candidate.cap and candidate.cap.isOpened():
-                            state.active_source = candidate
-                            dev_name = get_video_device_name(idx)
-                            print(f"[CORE] Conexão estabelecida com sucesso com a câmera virtual no índice {idx} ({dev_name})!")
-                            found = True
-                            break
-                        if candidate:
-                            candidate.release()
-                    except Exception as e:
-                        print(f"[CORE] Erro ao testar índice {idx}: {e}")
-                
-                if not found:
-                    print("[CORE] Nenhuma câmera virtual (Iriun/DroidCam) respondendo. Usando fallback no índice 0.")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
-                state.is_realsense_active = False
-            elif current_source_type == "video":
-                state.active_source = FallbackSource(source_input=current_video_file_path, width=w, height=h, allow_synthetic=True, fps=camera_fps)
-                state.is_realsense_active = False
-            elif current_source_type == "screen":
-                try:
-                    from vision.screen_source import ScreenSource
-                    state.active_source = ScreenSource()
-                except Exception as e:
-                    print(f"[CORE] Falha ao iniciar ScreenSource: {e}")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
-                state.is_realsense_active = False
-            else:
-                # Fallback genérico caso tudo falhe
-                state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
-                state.is_realsense_active = False
-                
+            # Passa a fonte anterior para liberação assíncrona e marca os tipos anteriores
+            old_source = state.active_source
+            state.active_source = None  # Remove imediatamente para entrar no modo carregamento
+            
+            # Dispara a thread em background para trocar a fonte
+            t = threading.Thread(
+                target=change_source_async_task,
+                args=(old_source, current_source_type, current_camera_resolution, current_video_file_path, camera_fps, w, h),
+                name="ChangeSourceAsyncThread",
+                daemon=True
+            )
+            t.start()
+            
             last_source_type = current_source_type
             last_camera_resolution = current_camera_resolution
             frame_count = 0
             fps_time = time.time()
 
-        if state.active_source is None:
-            time.sleep(0.1)
+        # Se estiver trocando de fonte ou a fonte for nula, gera e transmite o frame de transição fluido
+        if state.is_switching_source or state.active_source is None:
+            # Configura largura/altura provisórias baseadas na resolução atual
+            w, h = 1280, 720
+            parts = current_camera_resolution.split('x')
+            if len(parts) == 2:
+                try:
+                    w, h = int(parts[0]), int(parts[1])
+                except ValueError:
+                    pass
+            
+            # Gera o frame de transição animado
+            loading_frame = make_loading_frame(w, h, current_source_type, current_camera_resolution)
+            
+            # Transmite o frame de transição via websocket
+            try:
+                _, loading_jpg = cv2.imencode('.jpg', loading_frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                loading_bytes = loading_jpg.tobytes()
+                
+                # Simula metadados vazios
+                metadata = {
+                    "fps": 0.0,
+                    "is_realsense": state.is_realsense_active,
+                    "detections": [],
+                    "view_mode": current_view_mode,
+                    "is_loading": True
+                }
+                
+                json_bytes = json.dumps(metadata).encode('utf-8')
+                json_len = len(json_bytes)
+                
+                import struct
+                binary_payload = struct.pack(f">I{json_len}s", json_len, json_bytes) + loading_bytes
+                
+                if main_loop is not None:
+                    asyncio.run_coroutine_threadsafe(
+                        manager.broadcast_bytes(binary_payload), 
+                        main_loop
+                    )
+            except Exception as e:
+                print(f"[CORE] Erro ao enviar frame de transição: {e}")
+                
+            # Controla a taxa de atualização do frame de transição (~30 FPS)
+            time.sleep(0.033)
             continue
 
         # Captura os frames (Cor e Profundidade)
