@@ -37,7 +37,7 @@ def main():
     # 2. Configurar parâmetros do treinamento
     print("[2/3] Configurando parametros de treinamento...")
     try:
-        epochs = int(input("Digite a quantidade de epocas de treino (padrao: 50): ").strip() or "50")
+        epochs = int(input("Digite a quantidade de epocas de treino (padrao: 150): ").strip() or "150")
         imgsz = int(input("Digite o tamanho da imagem de entrada (padrao: 640): ").strip() or "640")
         batch = input("Digite o tamanho do batch (padrao: -1 - auto adaptativo): ").strip() or "-1"
         try:
@@ -46,7 +46,7 @@ def main():
             batch = -1
     except ValueError:
         print("[ERRO] Parametros invalidos, usando valores padrao.")
-        epochs = 50
+        epochs = 150
         imgsz = 640
         batch = -1
 
@@ -98,6 +98,10 @@ def main():
             device=train_device,
             project=project_dir,
             name=run_name,
+            # Congela as primeiras 12 camadas do backbone pré-treinado no COCO.
+            # Isso é CRÍTICO para datasets minúsculos (como o nosso com 11 imagens),
+            # pois preserva extratores de feature e evita overfitting severo!
+            freeze=12,
             # Parâmetros otimizados para evitar overfitting em datasets muito pequenos:
             optimizer="AdamW",
             lr0=0.001,
@@ -110,7 +114,7 @@ def main():
             shear=2.0,         # Cisalhamento
             flipud=0.5,        # Permite virar de ponta cabeça (biscoito em qualquer rotação)
             fliplr=0.5,        # Espelhamento horizontal
-            mosaic=1.0,        # Combina 4 imagens em uma (aumenta variedade de fundos)
+            mosaic=0.5,        # Reduz mosaic de 1.0 para 0.5 para datasets ultra pequenos
             mixup=0.15,        # Mistura imagens de treino
             close_mosaic=10    # Desliga mosaic nas últimas 10 épocas para refinar bordas
         )
