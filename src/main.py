@@ -279,6 +279,17 @@ class InferenceWorker:
                 self.latest_face_detections = face_dets
 
 
+def get_video_device_name(idx: int) -> str:
+    try:
+        path = f"/sys/class/video4linux/video{idx}/name"
+        if os.path.exists(path):
+            with open(path, "r") as f:
+                return f.read().strip()
+    except Exception:
+        pass
+    return ""
+
+
 # --- LOOP DE PROCESSAMENTO DE VÍDEO EM SEGUNDO PLANO ---
 def video_processing_loop():
     """
@@ -454,15 +465,29 @@ def video_processing_loop():
                 state.is_realsense_active = False
             elif current_source_type == "wifi":
                 # Câmera Wi-Fi (Iriun Webcam / DroidCam)
-                # Procura a câmera virtual gerada pelos apps nos índices 1, 2, 3, 4
+                # Tenta primeiro encontrar um dispositivo cujo nome contenha "Iriun" ou "DroidCam" ou "loopback" ou "Virtual"
                 found = False
-                for idx in [1, 2, 3, 4]:
+                target_indices = []
+                for idx in range(10):
+                    name = get_video_device_name(idx)
+                    if name and ("iriun" in name.lower() or "droidcam" in name.lower() or "loopback" in name.lower() or "virtual" in name.lower()):
+                        target_indices.append(idx)
+                
+                if not target_indices:
+                    target_indices = [0, 1, 2, 3, 4]
+                else:
+                    for idx in [0, 1, 2, 3, 4]:
+                        if idx not in target_indices:
+                            target_indices.append(idx)
+                            
+                for idx in target_indices:
                     try:
                         print(f"[CORE] Tentando conectar à câmera virtual Wi-Fi (Iriun/DroidCam) no índice {idx}...")
                         candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
-                            print(f"[CORE] Conexão estabelecida com sucesso com a câmera virtual no índice {idx}!")
+                            dev_name = get_video_device_name(idx)
+                            print(f"[CORE] Conexão estabelecida com sucesso com a câmera virtual no índice {idx} ({dev_name})!")
                             found = True
                             break
                         if candidate:
@@ -471,8 +496,8 @@ def video_processing_loop():
                         print(f"[CORE] Erro ao testar índice {idx}: {e}")
                 
                 if not found:
-                    print("[CORE] Nenhuma câmera virtual (Iriun/DroidCam) respondendo. Usando fallback no índice 1.")
-                    state.active_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
+                    print("[CORE] Nenhuma câmera virtual (Iriun/DroidCam) respondendo. Usando fallback no índice 0.")
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "video":
                 state.active_source = FallbackSource(source_input=current_video_file_path, width=w, height=h, allow_synthetic=True, fps=camera_fps)
