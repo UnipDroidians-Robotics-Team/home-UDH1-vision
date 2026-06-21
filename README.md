@@ -144,10 +144,49 @@ python3 start_test.py
 
 ---
 
+## ☁️ Servidor de Inferência Local do Roboflow (Self-Hosted)
+
+O projeto suporta o uso de um servidor de inferência local (`roboflow/inference`) em vez da nuvem padrão. Isso reduz drasticamente a latência de rede e permite rodar o processamento dos workflows do Roboflow de forma 100% offline e local (utilizando GPU ou CPU).
+
+### 1. Executando o Servidor de Inferência Local
+
+Você pode iniciar o servidor localmente via Docker (recomendado para suporte a GPU) ou usando a ferramenta CLI do Roboflow:
+
+**Via Docker (com suporte a GPU Nvidia):**
+```bash
+docker run -d --gpus all -p 9001:9001 roboflow/inference:latest
+```
+
+**Via Python CLI (execução nativa):**
+```bash
+# Instale a ferramenta CLI do Roboflow
+pip install inference-cli
+
+# Inicie o servidor local na porta 9001
+inference server start
+```
+
+### 2. Configurando o Projeto
+
+Modifique o seu arquivo `.env` para apontar para o servidor local:
+```env
+ROBOFLOW_API_KEY=sua_chave_privada_aqui
+ROBOFLOW_WORKSPACE=seu_workspace_aqui
+ROBOFLOW_WORKFLOW=seu_workflow_aqui
+
+# Apontar para o servidor de inferência local
+ROBOFLOW_API_URL=http://localhost:9001
+```
+
+Com essa configuração, quando você selecionar a opção **"Roboflow API (Nuvem - find-trakinas)"** no painel de controle, o sistema passará a se conectar ao seu servidor local rodando na porta `9001`, executando o workflow localmente e de forma rápida.
+
+---
+
 ## 📘 Manuais Detalhados
 
 Para instruções aprofundadas, consulte a pasta [`.docs/`](.docs/):
 
 * 📄 [Manual Prático de Instalação, Execução e Operação](.docs/MANUAL_PRATICO.md)
 * 📄 [Manual Técnico de Arquitetura](.docs/MANUAL_TECNICO.md)
+
 

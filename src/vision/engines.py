@@ -578,6 +578,7 @@ class RoboflowEngine(PerceptionEngine):
         self.api_key = ""
         self.workspace_name = ""
         self.workflow_id = ""
+        self.api_url = ""
         
         self.load_config()
         self.init_client()
@@ -601,6 +602,8 @@ class RoboflowEngine(PerceptionEngine):
                             self.workspace_name = val
                         elif key == "ROBOFLOW_WORKFLOW":
                             self.workflow_id = val
+                        elif key == "ROBOFLOW_API_URL":
+                            self.api_url = val
             except Exception as e:
                 print(f"[Roboflow] Erro ao ler arquivo .env: {e}")
                 
@@ -611,8 +614,10 @@ class RoboflowEngine(PerceptionEngine):
             self.workspace_name = os.environ.get("ROBOFLOW_WORKSPACE", "maycons-workspace-tccno")
         if not self.workflow_id:
             self.workflow_id = os.environ.get("ROBOFLOW_WORKFLOW", "find-trakinas")
+        if not self.api_url:
+            self.api_url = os.environ.get("ROBOFLOW_API_URL", "https://detect.roboflow.com")
 
-        print(f"[Roboflow] Configs: Workspace='{self.workspace_name}', Workflow='{self.workflow_id}', Key={'Configurada' if self.api_key else 'AUSENTE'}")
+        print(f"[Roboflow] Configs: Workspace='{self.workspace_name}', Workflow='{self.workflow_id}', URL='{self.api_url}', Key={'Configurada' if self.api_key else 'AUSENTE'}")
 
     def init_client(self) -> None:
         if not self.api_key:
@@ -623,15 +628,15 @@ class RoboflowEngine(PerceptionEngine):
         try:
             from inference_sdk import InferenceHTTPClient
             self.client = InferenceHTTPClient(
-                api_url="https://detect.roboflow.com",
+                api_url=self.api_url,
                 api_key=self.api_key
             )
-            print("[Roboflow] Cliente HTTP da API inicializado com sucesso.")
+            print(f"[Roboflow] Cliente HTTP da API inicializado com sucesso para: {self.api_url}")
         except ImportError:
             print("[Roboflow] AVISO: A biblioteca 'inference-sdk' não está instalada. Execute: pip install inference-sdk")
             self.client = None
         except Exception as e:
-            print(f"[Roboflow] Falha ao inicializar o cliente do Roboflow: {e}")
+            print(f"[Roboflow] Falha ao inicializar o cliente do Roboflow em {self.api_url}: {e}")
             self.client = None
 
     def change_model(self, new_model_name: str) -> None:
