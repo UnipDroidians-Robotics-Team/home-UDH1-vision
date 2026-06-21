@@ -554,3 +554,323 @@ class YoloEngine(PerceptionEngine):
             cv2.circle(annotated_frame, (cx, cy), 4, (0, 0, 255), -1)
             
         return annotated_frame
+
+
+class RoboflowEngine(PerceptionEngine):
+    """
+    Motor de processamento que consome a API de Workflows do Roboflow (Nuvem).
+    Mantém a mesma compatibilidade de coordenadas, cor, distância e rastreamento.
+    """
+    
+    def __init__(self, threshold: float = 0.45):
+        self.lock = threading.RLock()
+        self.threshold = threshold
+        self.model_path = "roboflow"
+        self.track_history = {}
+        self.track_ttl = {}
+        self.client = None
+        self.api_key = ""
+        self.workspace_name = ""
+        self.workflow_id = ""
+        
+        self.load_config()
+        self.init_client()
+
+    def load_config(self) -> None:
+        # Tentar ler do arquivo .env no diretório raiz do projeto
+        env_path = ".env"
+        if os.path.exists(env_path):
+            try:
+                with open(env_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        key, val = line.split("=", 1)
+                        key = key.strip()
+                        val = val.strip().strip('"').strip("'")
+                        if key == "ROBOFLOW_API_KEY":
+                            self.api_key = val
+                        elif key == "ROBOFLOW_WORKSPACE":
+                            self.workspace_name = val
+                        elif key == "ROBOFLOW_WORKFLOW":
+                            self.workflow_id = val
+            except Exception as e:
+                print(f"[Roboflow] Erro ao ler arquivo .env: {e}")
+                
+        # Fallback para variáveis de ambiente
+        if not self.api_key:
+            self.api_key = os.environ.get("ROBOFLOW_API_KEY", "")
+        if not self.workspace_name:
+            self.workspace_name = os.environ.get("ROBOFLOW_WORKSPACE", "maycons-workspace-tccno")
+        if not self.workflow_id:
+            self.workflow_id = os.environ.get("ROBOFLOW_WORKFLOW", "find-trakinas")
+
+        print(f"[Roboflow] Configs: Workspace='{self.workspace_name}', Workflow='{self.workflow_id}', Key={'Configurada' if self.api_key else 'AUSENTE'}")
+
+    def init_client(self) -> None:
+        if not self.api_key:
+            print("[Roboflow] AVISO: ROBOFLOW_API_KEY não foi fornecida. Configure em um arquivo '.env'.")
+            self.client = None
+            return
+            
+        try:
+            from inference_sdk import InferenceHTTPClient
+            self.client = InferenceHTTPClient(
+                api_url="https://detect.roboflow.com",
+                api_key=self.api_key
+            )
+            print("[Roboflow] Cliente HTTP da API inicializado com sucesso.")
+        except ImportError:
+            print("[Roboflow] AVISO: A biblioteca 'inference-sdk' não está instalada. Execute: pip install inference-sdk")
+            self.client = None
+        except Exception as e:
+            print(f"[Roboflow] Falha ao inicializar o cliente do Roboflow: {e}")
+            self.client = None
+
+    def change_model(self, new_model_name: str) -> None:
+        """Mantido para compatibilidade de interface."""
+        pass
+
+    def reset_tracker(self) -> None:
+        """Reseta o histórico de trajetórias."""
+        with self.lock:
+            self.track_history.clear()
+            self.track_ttl.clear()
+            print("[Roboflow] Histórico do rastreador resetado.")
+
+    def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource, tracking_enabled: bool = True) -> List[Dict[str, Any]]:
+        if self.client is None:
+            return []
+            
+        try:
+            # Invocar o workflow do Roboflow (Nuvem) com o frame NumPy diretamente
+            with self.lock:
+                result = self.client.run_workflow(
+                    workspace_name=self.workspace_name,
+                    workflow_id=self.workflow_id,
+                    images={"image": color_frame},
+                    use_cache=True
+                )
+                
+            # Buscar predições na resposta estruturada
+            predictions = self.find_predictions(result)
+            if not predictions:
+                return []
+                
+            detections = []
+            is_sim = hasattr(source, "source_input")
+            
+            for pred in predictions:
+                conf = float(pred.get("confidence", 0.0))
+                if conf < self.threshold:
+                    continue
+                    
+                class_name = pred.get("class", "trakinas")
+                cls_id = int(pred.get("class_id", 0))
+                
+                # Coordenadas retornadas pelo Roboflow (centro x, centro y, largura, altura)
+                cx = int(pred.get("x", 0))
+                cy = int(pred.get("y", 0))
+                w = int(pred.get("width", 0))
+                h = int(pred.get("height", 0))
+                
+                # Converter para caixa delimitadora xyxy padrão OpenCV/YOLO
+                x1 = int(cx - w // 2)
+                y1 = int(cy - h // 2)
+                x2 = int(cx + w // 2)
+                y2 = int(cy + h // 2)
+                
+                # 1. Obter Cor Dominante
+                color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
+                
+                # 2. Obter Distância (sensor RealSense ou estimativa)
+                distance = DistanceEstimator.get_distance(
+                    source=source,
+                    center=(cx, cy),
+                    class_name=class_name,
+                    box_height=h,
+                    is_simulation=is_sim,
+                    y2=y2,
+                    frame_height=color_frame.shape[0],
+                    box_width=w
+                )
+                
+                # 3. Obter coordenadas espaciais 3D (X, Y, Z) e Azimute (Bearing)
+                fx, fy, img_cx, img_cy = source.get_intrinsics()
+                
+                z_spatial = distance
+                x_spatial = (cx - img_cx) * z_spatial / fx if fx != 0 else 0.0
+                y_spatial = (img_cy - cy) * z_spatial / fy if fy != 0 else 0.0
+                
+                if z_spatial > 0:
+                    bearing = float(np.arctan2(x_spatial, z_spatial) * (180.0 / np.pi))
+                else:
+                    bearing = 0.0
+                    
+                # Rastreamento básico de IDs
+                track_id = None
+                if tracking_enabled:
+                    track_id = pred.get("tracker_id") or pred.get("id") or pred.get("detection_id")
+                    if isinstance(track_id, str):
+                        try:
+                            track_id = int(track_id)
+                        except ValueError:
+                            track_id = hash(track_id) % 10000
+                    if track_id is None:
+                        # Fallback: ID gerado temporariamente
+                        track_id = 999
+                        
+                # Atualizar rastro
+                if track_id is not None:
+                    pt = (cx, y2) if class_name == "person" else (cx, cy)
+                    if track_id not in self.track_history:
+                        self.track_history[track_id] = []
+                    self.track_history[track_id].append(pt)
+                    self.track_history[track_id] = self.track_history[track_id][-30:]
+                    self.track_ttl[track_id] = 60
+                    
+                detections.append({
+                    "class": class_name,
+                    "class_id": cls_id,
+                    "confidence": conf,
+                    "box": [x1, y1, x2, y2],
+                    "center": (cx, cy),
+                    "color": color_name,
+                    "distance": distance,
+                    "x_spatial": round(x_spatial, 2),
+                    "y_spatial": round(y_spatial, 2),
+                    "z_spatial": round(z_spatial, 2),
+                    "bearing": round(bearing, 1),
+                    "track_id": track_id
+                })
+                
+            # Limpeza de tracks antigos
+            if tracking_enabled:
+                current_ids = {det["track_id"] for det in detections if det["track_id"] is not None}
+                expired_ids = []
+                for tid in list(self.track_history.keys()):
+                    if tid not in current_ids:
+                        self.track_ttl[tid] = self.track_ttl.get(tid, 0) - 1
+                        if self.track_ttl[tid] <= 0:
+                            expired_ids.append(tid)
+                for tid in expired_ids:
+                    if tid in self.track_history:
+                        del self.track_history[tid]
+                    if tid in self.track_ttl:
+                        del self.track_ttl[tid]
+                        
+            return detections
+            
+        except Exception as e:
+            print(f"[Roboflow] Erro ao processar frame: {e}")
+            return []
+
+    def find_predictions(self, data: Any) -> Optional[list]:
+        if isinstance(data, list):
+            for item in data:
+                res = self.find_predictions(item)
+                if res is not None:
+                    return res
+        elif isinstance(data, dict):
+            if "predictions" in data and isinstance(data["predictions"], list):
+                return data["predictions"]
+            for key, val in data.items():
+                res = self.find_predictions(val)
+                if res is not None:
+                    return res
+        return None
+
+    def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]], show_trajectory: bool = True) -> np.ndarray:
+        """Desenha bounding boxes e informações no frame (idêntico ao YoloEngine)."""
+        annotated_frame = color_frame
+        
+        if show_trajectory and len(self.track_history) > 0:
+            mask = np.zeros_like(annotated_frame)
+            color_map = {
+                "Vermelho": (0, 0, 255),
+                "Laranja": (0, 165, 255),
+                "Amarelo": (0, 255, 255),
+                "Verde": (0, 255, 0),
+                "Azul": (255, 229, 0),
+                "Roxo": (255, 0, 128),
+                "Preto": (80, 80, 80),
+                "Branco": (255, 255, 255),
+                "Cinza": (128, 128, 128)
+            }
+            
+            for det in results:
+                track_id = det.get("track_id")
+                if track_id is not None and track_id in self.track_history:
+                    pts = self.track_history[track_id]
+                    if len(pts) > 1:
+                        det_color = color_map.get(det["color"], (0, 255, 255))
+                        for i in range(1, len(pts)):
+                            p1 = pts[i - 1]
+                            p2 = pts[i]
+                            alpha = float(i) / len(pts)
+                            thickness = int(1 + 2 * alpha)
+                            cv2.line(mask, p1, p2, det_color, thickness, cv2.LINE_AA)
+                            if i == len(pts) - 1 or i % 5 == 0:
+                                cv2.circle(mask, p2, 2, det_color, -1, cv2.LINE_AA)
+            
+            mask_gray = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
+            active_pixels = mask_gray > 0
+            if np.any(active_pixels):
+                annotated_frame[active_pixels] = cv2.addWeighted(
+                    mask, 0.7, annotated_frame, 0.3, 0
+                )[active_pixels]
+                
+        for det in results:
+            x1, y1, x2, y2 = det["box"]
+            cls_name = det["class"]
+            conf = det["confidence"]
+            color_name = det["color"]
+            x_sp = det["x_spatial"]
+            y_sp = det["y_spatial"]
+            z_sp = det["z_spatial"]
+            track_id = det.get("track_id")
+            
+            if track_id is not None:
+                label = f"{cls_name.upper()} #{track_id} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+            else:
+                label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+                
+            overlay_color = (0, 255, 0)
+            shrink = 0.08
+            dx = int((x2 - x1) * shrink)
+            dy = int((y2 - y1) * shrink)
+            x1 = x1 + dx
+            y1 = y1 + dy
+            x2 = x2 - dx
+            y2 = y2 - dy
+            
+            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), overlay_color, 2)
+            
+            font = cv2.FONT_HERSHEY_SIMPLEX
+            font_scale = 0.45
+            thickness = 1
+            (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
+            text_y1 = max(y1 - 25, 0)
+            cv2.rectangle(
+                annotated_frame,
+                (x1, text_y1),
+                (x1 + text_w + 10, text_y1 + text_h + 10),
+                overlay_color,
+                -1
+            )
+            cv2.putText(
+                annotated_frame,
+                label,
+                (x1 + 5, text_y1 + text_h + 5),
+                font,
+                font_scale,
+                (0, 0, 0),
+                thickness,
+                cv2.LINE_AA
+            )
+            cx, cy = det["center"]
+            cv2.circle(annotated_frame, (cx, cy), 4, (0, 0, 255), -1)
+            
+        return annotated_frame
+

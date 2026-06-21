@@ -9,3 +9,4 @@ websockets
 facenet-pytorch
 pillow
 mss
+inference-sdk

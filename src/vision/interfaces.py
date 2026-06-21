@@ -70,7 +70,7 @@ class PerceptionEngine(ABC):
     """
     
     @abstractmethod
-    def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource) -> Any:
+    def process(self, color_frame: np.ndarray, depth_frame: Optional[np.ndarray], source: FrameSource, tracking_enabled: bool = True) -> Any:
         """
         Processa a imagem e executa inferências de IA (objetos, cores, distância).
         

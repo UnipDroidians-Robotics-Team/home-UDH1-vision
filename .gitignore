@@ -3,6 +3,7 @@
 .venv_linux/
 venv/
 ENV/
+.env
 
 # Python cache and temporary files
 __pycache__/

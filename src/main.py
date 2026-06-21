@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from vision.interfaces import FrameSource
+from vision.interfaces import FrameSource, PerceptionEngine
 from vision.realsense_source import RealsenseSource, REALSENSE_AVAILABLE
 from vision.fallback_source import FallbackSource
 from vision.engines import YoloEngine
@@ -85,7 +85,7 @@ class SystemState:
         self.target_fps: int = 60
         
         self.active_source: Optional[FrameSource] = None
-        self.yolo_engine: Optional[YoloEngine] = None
+        self.yolo_engine: Optional[PerceptionEngine] = None
         self.face_engine: Optional[Any] = None
         self.inference_worker: Optional[Any] = None
         self.is_running: bool = False
@@ -291,11 +291,15 @@ def video_processing_loop():
     # Inicializa o pipeline de processamento visual
     pipeline = VisionPipeline()
     
-    # Inicializa o modelo YOLOv8 com o modelo selecionado no estado
+    # Inicializa o modelo selecionado no estado
     try:
-        state.yolo_engine = YoloEngine(model_path=state.yolo_model_name, threshold=state.yolo_threshold)
+        if state.yolo_model_name == "roboflow":
+            from vision.engines import RoboflowEngine
+            state.yolo_engine = RoboflowEngine(threshold=state.yolo_threshold)
+        else:
+            state.yolo_engine = YoloEngine(model_path=state.yolo_model_name, threshold=state.yolo_threshold)
     except Exception as e:
-        print(f"[CORE] Erro fatal ao carregar YOLO: {e}")
+        print(f"[CORE] Erro fatal ao carregar o motor de visão: {e}")
         state.is_running = False
         return
 
@@ -321,21 +325,31 @@ def video_processing_loop():
             current_show_trajectory = state.show_trajectory
             current_camera_resolution = state.camera_resolution
             
-        # Atualiza o limiar do YOLO se foi alterado
-        if state.yolo_engine.threshold != current_threshold:
+        if state.yolo_engine is not None and state.yolo_engine.threshold != current_threshold:
             state.yolo_engine.threshold = current_threshold
             
         # Atualiza o modelo do YOLO se foi alterado em tempo de execução
         engine_model = getattr(state.yolo_engine, "model_path", "")
         target_model = current_yolo_model
-        if target_model == "custom":
+        
+        if target_model == "roboflow":
+            pass
+        elif target_model == "custom":
             target_model = os.path.join("models", "best.pt")
         elif not os.path.isabs(target_model) and not "/" in target_model and not "\\" in target_model:
             target_model = os.path.join("models", target_model)
             
         if os.path.normpath(engine_model) != os.path.normpath(target_model) and target_model != last_attempted_yolo_model:
             last_attempted_yolo_model = target_model
-            state.yolo_engine.change_model(current_yolo_model)
+            if target_model == "roboflow":
+                from vision.engines import RoboflowEngine
+                state.yolo_engine = RoboflowEngine(threshold=state.yolo_threshold)
+            else:
+                from vision.engines import RoboflowEngine
+                if isinstance(state.yolo_engine, RoboflowEngine):
+                    state.yolo_engine = YoloEngine(model_path=current_yolo_model, threshold=state.yolo_threshold)
+                else:
+                    state.yolo_engine.change_model(current_yolo_model)
             
         # Verifica se o dispositivo de entrada ou a resolução mudou
         if current_source_type != last_source_type or current_camera_resolution != last_camera_resolution:
@@ -748,7 +762,7 @@ async def lifespan(app):
     
     # ——— SHUTDOWN ———
     state.is_running = False
-    if state.inference_worker:
+    if state.inference_worker is not None:
         state.inference_worker.stop()
         state.inference_worker = None
     if state.thread:
