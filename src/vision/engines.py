@@ -375,6 +375,12 @@ class YoloEngine(PerceptionEngine):
                 # 1. Obter Cor Dominante
                 color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
                 
+                # Validação de cor para pacotes de Trakinas (focos de falsos positivos em fundo/neutro)
+                if "trakinas" in class_name.lower():
+                    if color_name in ["Preto", "Branco", "Cinza", "Indefinida"]:
+                        # Desconsidera detecções neutras como falsos positivos
+                        continue
+                
                 # 2. Obter Distância (sensor RealSense ou estimativa)
                 distance = DistanceEstimator.get_distance(
                     source=source,
@@ -683,6 +689,12 @@ class RoboflowEngine(PerceptionEngine):
                 
                 # 1. Obter Cor Dominante
                 color_name = ColorAnalyzer.get_dominant_color(color_frame, (x1, y1, x2, y2))
+                
+                # Validação de cor para pacotes de Trakinas (focos de falsos positivos em fundo/neutro)
+                if "trakinas" in class_name.lower():
+                    if color_name in ["Preto", "Branco", "Cinza", "Indefinida"]:
+                        # Desconsidera detecções neutras como falsos positivos
+                        continue
                 
                 # 2. Obter Distância (sensor RealSense ou estimativa)
                 distance = DistanceEstimator.get_distance(
