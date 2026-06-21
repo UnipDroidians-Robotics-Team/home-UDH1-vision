@@ -244,6 +244,13 @@ class YoloEngine(PerceptionEngine):
                     print(f"[YOLO] Pesos não encontrados em '{self.model_path}'. O Ultralytics irá baixá-los automaticamente.")
                     
             self.model = YOLO(self.model_path)
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    self.model.to("cuda")
+                    print("[YOLO] Modelo enviado para aceleração de GPU (CUDA)")
+            except Exception as e:
+                print(f"[YOLO] Erro ao mover modelo para GPU: {e}")
             print(f"[YOLO] Modelo inicializado com sucesso de: {self.model_path} (Limiar: {self.threshold})")
 
     def change_model(self, new_model_name: str) -> None:
@@ -269,6 +276,13 @@ class YoloEngine(PerceptionEngine):
         try:
             # Carrega fora do lock para não travar o loop de câmera enquanto baixa/processa
             new_model = YOLO(resolved_path)
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    new_model.to("cuda")
+                    print("[YOLO] Novo modelo enviado para aceleração de GPU (CUDA)")
+            except Exception as e:
+                print(f"[YOLO] Erro ao mover novo modelo para GPU: {e}")
             
             with self.lock:
                 self.model = new_model
@@ -317,21 +331,22 @@ class YoloEngine(PerceptionEngine):
             
         # Detecção de objetos YOLOv8
         # Otimização: se rodando em CPU (sem CUDA), reduz imgsz para 320 para acelerar a inferência
-        device = "cpu"
+        device_target = "cpu"
         try:
-            if hasattr(current_model, "device"):
-                device = str(current_model.device)
+            import torch
+            if torch.cuda.is_available():
+                device_target = "cuda"
         except Exception:
             pass
         
-        imgsz = 320 if "cpu" in device.lower() else 640
-        use_half = "cuda" in device.lower()
+        imgsz = 320 if device_target == "cpu" else 640
+        use_half = (device_target == "cuda")
         
         # Decide se usa predição simples ou rastreamento (ByteTrack)
         if tracking_enabled:
-            results = current_model.track(color_frame, persist=True, tracker="bytetrack.yaml", conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz, half=use_half)
+            results = current_model.track(color_frame, persist=True, tracker="bytetrack.yaml", conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz, half=use_half, device=device_target)
         else:
-            results = current_model(color_frame, conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz, half=use_half)
+            results = current_model(color_frame, conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz, half=use_half, device=device_target)
         
         detections = []
         is_sim = hasattr(source, "source_input") # Se tiver "source_input", é a classe FallbackSource (Simulação)

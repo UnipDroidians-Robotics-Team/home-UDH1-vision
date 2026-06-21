@@ -14,11 +14,12 @@ class FallbackSource(FrameSource):
     Simula o mapa de profundidade e estimativa de distâncias para testes locais.
     """
     
-    def __init__(self, source_input: Union[int, str] = 0, width: int = 640, height: int = 480, allow_synthetic: bool = False):
+    def __init__(self, source_input: Union[int, str] = 0, width: int = 640, height: int = 480, allow_synthetic: bool = False, fps: int = 30):
         self.source_input = source_input
         self.width = width
         self.height = height
         self.allow_synthetic = allow_synthetic
+        self.fps = fps
         
         self.cap = None
         self.last_frame = None
@@ -62,10 +63,12 @@ class FallbackSource(FrameSource):
                     self.cap = cv2.VideoCapture(self.source_input)
                     
                 if self.cap.isOpened():
-                    # Configura a resolução desejada antes de ler os frames
+                    # Configura a resolução e FPS desejados antes de ler os frames
                     if self.width and self.height:
                         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
                         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+                    if hasattr(self, 'fps') and self.fps:
+                        self.cap.set(cv2.CAP_PROP_FPS, self.fps)
                         
                     # Warm-up e teste de leitura real de frame
                     frame_ok = False

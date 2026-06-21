@@ -82,6 +82,7 @@ class SystemState:
         self.enable_tracking: bool = True
         self.show_trajectory: bool = True
         self.camera_resolution: str = "1280x720"
+        self.target_fps: int = 60
         
         self.active_source: Optional[FrameSource] = None
         self.yolo_engine: Optional[YoloEngine] = None
@@ -357,6 +358,12 @@ def video_processing_loop():
                 except ValueError:
                     pass
             
+            # Determina o FPS da câmera e FPS alvo (60 FPS para SD, arquivos de vídeo, capturas ou wifi)
+            camera_fps = 60 if (w <= 640 or current_source_type in ["video", "screen", "wifi"]) else 30
+            with state.lock:
+                state.target_fps = camera_fps
+            print(f"[CORE] Configurando taxa de amostragem da câmera para {camera_fps} FPS (Alvo: {camera_fps} FPS)")
+            
             # Tenta inicializar a fonte selecionada
             if current_source_type == "ros_topic":
                 try:
@@ -370,22 +377,22 @@ def video_processing_loop():
                 except Exception as e:
                     print(f"[CORE] Erro ao iniciar ROS Topics no Dashboard: {e}")
                     print("[CORE] Aplicando FallbackSource (Câmera do Notebook)...")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h)
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                     state.is_realsense_active = False
             elif current_source_type == "realsense" or (current_source_type == "auto" and REALSENSE_AVAILABLE):
                 try:
-                    state.active_source = RealsenseSource()
+                    state.active_source = RealsenseSource(width=w, height=h, fps=camera_fps)
                     state.is_realsense_active = True
                 except Exception as e:
                     print(f"[CORE] Falha ao iniciar RealSense física: {e}")
                     if current_source_type == "realsense":
                         # Forçou RealSense mas deu erro: cria Dummy/Simulador
-                        state.active_source = FallbackSource(source_input=0, width=w, height=h)
+                        state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                         state.is_realsense_active = False
                     else:
                         # Auto mode: fallback para webcam comum
                         print("[CORE] Auto-mode: Trocando automaticamente para FallbackSource...")
-                        state.active_source = FallbackSource(source_input=0, width=w, height=h)
+                        state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                         state.is_realsense_active = False
             elif current_source_type == "laptop":
                 # Câmera do Notebook (Integrada)
@@ -394,7 +401,7 @@ def video_processing_loop():
                 for idx in [0, 1]:
                     try:
                         print(f"[CORE] Tentando abrir câmera do notebook no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx, width=w, height=h)
+                        candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
                             print(f"[CORE] Câmera do notebook ativada no índice {idx}.")
@@ -407,7 +414,7 @@ def video_processing_loop():
                 
                 if not found:
                     print("[CORE] Nenhuma câmera do notebook respondeu. Forçando índice 0.")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h)
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "webcam":
                 # Câmera USB Externa (Única opção para outras câmeras plugadas)
@@ -416,7 +423,7 @@ def video_processing_loop():
                 for idx in [1, 2, 0]:
                     try:
                         print(f"[CORE] Tentando abrir câmera USB externa no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx, width=w, height=h)
+                        candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
                             print(f"[CORE] Câmera USB externa ativada no índice {idx}.")
@@ -429,7 +436,7 @@ def video_processing_loop():
                 
                 if not found:
                     print("[CORE] Nenhuma câmera USB externa respondeu. Forçando índice 1.")
-                    state.active_source = FallbackSource(source_input=1, width=w, height=h)
+                    state.active_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "wifi":
                 # Câmera Wi-Fi (Iriun Webcam / DroidCam)
@@ -438,7 +445,7 @@ def video_processing_loop():
                 for idx in [1, 2, 3, 4]:
                     try:
                         print(f"[CORE] Tentando conectar à câmera virtual Wi-Fi (Iriun/DroidCam) no índice {idx}...")
-                        candidate = FallbackSource(source_input=idx, width=w, height=h)
+                        candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
                             print(f"[CORE] Conexão estabelecida com sucesso com a câmera virtual no índice {idx}!")
@@ -451,10 +458,10 @@ def video_processing_loop():
                 
                 if not found:
                     print("[CORE] Nenhuma câmera virtual (Iriun/DroidCam) respondendo. Usando fallback no índice 1.")
-                    state.active_source = FallbackSource(source_input=1, width=w, height=h)
+                    state.active_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "video":
-                state.active_source = FallbackSource(source_input=current_video_file_path, width=w, height=h, allow_synthetic=True)
+                state.active_source = FallbackSource(source_input=current_video_file_path, width=w, height=h, allow_synthetic=True, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "screen":
                 try:
@@ -462,11 +469,11 @@ def video_processing_loop():
                     state.active_source = ScreenSource()
                 except Exception as e:
                     print(f"[CORE] Falha ao iniciar ScreenSource: {e}")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h)
+                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             else:
                 # Fallback genérico caso tudo falhe
-                state.active_source = FallbackSource(source_input=0, width=w, height=h)
+                state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
                 
             last_source_type = current_source_type
@@ -651,9 +658,11 @@ def video_processing_loop():
         except Exception as e:
             print(f"[CORE] Erro de compressão/transmissão: {e}")
             
-        # Controlar taxa de frames dinamicamente para atingir ~30 FPS (33ms por loop)
+        # Controlar taxa de frames dinamicamente baseada no target_fps do estado
+        with state.lock:
+            current_target_fps = state.target_fps
         elapsed_loop = time.time() - start_time
-        sleep_time = max(0.001, 0.033 - elapsed_loop)
+        sleep_time = max(0.001, (1.0 / current_target_fps) - elapsed_loop)
         time.sleep(sleep_time)
 
     print("[CORE] Loop de processamento de vídeo finalizado.")
