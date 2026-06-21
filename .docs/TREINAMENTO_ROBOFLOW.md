@@ -147,6 +147,21 @@ Se você desenhou um pipeline de detecção avançado no Roboflow (como o workfl
 
 ---
 
+### Passo 8: Uso de Múltiplos Modelos / Projetos no Roboflow
+
+Por padrão, a integração do Roboflow no projeto consome **um único** Workspace e **um único** ID de Workflow por vez. Isso ocorre para otimizar a velocidade (FPS), já que realizar múltiplas requisições HTTP seguidas à nuvem para o mesmo frame geraria latência excessiva no vídeo.
+
+Se você deseja que o robô reconheça classes de modelos diferentes (ex: pacotes de Trakinas e obstáculos adicionais), a melhor abordagem é **combinar múltiplos modelos na própria plataforma do Roboflow**:
+
+1. **Acessar o Workflows**: No painel da sua conta do Roboflow, acesse a aba **Workflows**.
+2. **Conectar Blocos de Modelos**: No editor visual do fluxo de trabalho, você pode adicionar blocos de diferentes modelos de detecção e alimentá-los usando a mesma imagem de entrada (`image`).
+3. **Consolidar Resultados**: Conecte a saída dos diferentes blocos a um nó que consolide as previsões em uma única resposta.
+4. **Atualizar o `.env`**: Configure o seu arquivo `.env` para usar o ID desse Workflow consolidado. 
+
+Dessa forma, o seu código continuará fazendo **apenas uma chamada HTTP**, enquanto a nuvem do Roboflow executa todos os seus modelos integrados de uma vez, retornando todos os objetos e classificações juntos sem perda de performance no dashboard.
+
+---
+
 ## 💡 Dicas de Performance e Resolução de Problemas
 
 > [!TIP]
