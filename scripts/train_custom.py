@@ -6,6 +6,7 @@ import sys
 import shutil
 import time
 import locale
+from datetime import datetime
 
 # Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
 locale.getpreferredencoding = lambda: "UTF-8"
@@ -128,6 +129,11 @@ def main():
         print(f"[YOLO] Dispositivo de treinamento selecionado: {train_device} "
               f"({'GPU NVIDIA' if train_device == 0 else 'CPU'})")
         
+        # Gerar timestamp para separar os treinos em subpastas organizadas por data e hora
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        run_name = f"train_{timestamp}"
+        project_dir = "runs/roboflow_training"
+        
         # Executa o treino
         results = model.train(
             data=data_yaml_path,
@@ -135,7 +141,9 @@ def main():
             imgsz=imgsz,
             batch=batch,
             workers=2,     # otimizado para windows
-            device=train_device
+            device=train_device,
+            project=project_dir,
+            name=run_name
         )
         
         print("\n" + "=" * 70)
@@ -148,16 +156,16 @@ def main():
             best_weights_src = os.path.join(save_dir, "weights", "best.pt")
         else:
             # Fallback caso results nao exponha save_dir
-            best_weights_src = os.path.join("runs", "detect", "train", "weights", "best.pt")
+            best_weights_src = os.path.join(project_dir, run_name, "weights", "best.pt")
             # Procura a pasta mais recente caso train2, train3, etc existam
             if not os.path.exists(best_weights_src):
-                runs_detect = os.path.join("runs", "detect")
+                runs_detect = os.path.join(project_dir)
                 if os.path.exists(runs_detect):
                     dirs = [os.path.join(runs_detect, d) for d in os.listdir(runs_detect) if d.startswith("train")]
                     dirs.sort(key=os.path.getmtime)
                     if dirs:
                         best_weights_src = os.path.join(dirs[-1], "weights", "best.pt")
-
+ 
         if os.path.exists(best_weights_src):
             # Copiar os pesos para o diretorio models/ do projeto
             dest_dir = "models"

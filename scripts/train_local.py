@@ -5,6 +5,7 @@ import os
 import sys
 import shutil
 import locale
+from datetime import datetime
 
 # Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
 locale.getpreferredencoding = lambda: "UTF-8"
@@ -82,6 +83,11 @@ def main():
         print(f"[YOLO] Dispositivo de treinamento: {train_device} "
               f"({'GPU NVIDIA' if train_device == 0 else 'CPU'})")
         
+        # Gerar timestamp para separar os treinos em subpastas organizadas por data e hora
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        run_name = f"train_{timestamp}"
+        project_dir = "runs/local_training"
+        
         # Executa o treino
         results = model.train(
             data=yaml_path,
@@ -90,6 +96,8 @@ def main():
             batch=batch,
             workers=2,     # otimizado para windows
             device=train_device,
+            project=project_dir,
+            name=run_name,
             # Parâmetros otimizados para evitar overfitting em datasets muito pequenos:
             optimizer="AdamW",
             lr0=0.001,
@@ -115,15 +123,15 @@ def main():
         if save_dir and os.path.exists(save_dir):
             best_weights_src = os.path.join(save_dir, "weights", "best.pt")
         else:
-            best_weights_src = os.path.join("runs", "detect", "train", "weights", "best.pt")
+            best_weights_src = os.path.join(project_dir, run_name, "weights", "best.pt")
             if not os.path.exists(best_weights_src):
-                runs_detect = os.path.join("runs", "detect")
+                runs_detect = os.path.join(project_dir)
                 if os.path.exists(runs_detect):
                     dirs = [os.path.join(runs_detect, d) for d in os.listdir(runs_detect) if d.startswith("train")]
                     dirs.sort(key=os.path.getmtime)
                     if dirs:
                         best_weights_src = os.path.join(dirs[-1], "weights", "best.pt")
-
+        
         if os.path.exists(best_weights_src):
             # Copiar os pesos para o diretório models/ do projeto
             dest_dir = "models"
