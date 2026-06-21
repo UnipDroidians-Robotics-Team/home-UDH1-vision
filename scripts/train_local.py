@@ -86,7 +86,7 @@ def main():
         # Gerar timestamp para separar os treinos em subpastas organizadas por data e hora
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_name = f"train_{timestamp}"
-        project_dir = "runs/local_training"
+        project_dir = os.path.abspath("runs/local_training")
         
         # Executa o treino
         results = model.train(
