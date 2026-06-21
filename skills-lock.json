@@ -403,6 +403,12 @@
       "skillPath": "skills/ros2-robotics/SKILL.md",
       "computedHash": "1538202a07efdc14482af45531f891cec5b29784d902f1b31075196e3953c694"
     },
+    "roboflow": {
+      "source": "local",
+      "sourceType": "local",
+      "skillPath": "roboflow/SKILL.md",
+      "computedHash": "220a77519dc581f3c4c81cb570abbfcb258895c5a2b3292cc4e12e24d2e5094f"
+    },
     "setup-arxiv-mcp": {
       "source": "neolabhq/context-engineering-kit",
       "sourceType": "github",
