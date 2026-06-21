@@ -82,7 +82,7 @@ names:
 1. Abra o terminal no diretório raiz do projeto e certifique-se de que o ambiente virtual está ativo.
 2. Execute o assistente de treinamento centralizado:
    ```bash
-   python start_train.py
+   python3 start_train.py
    ```
 3. No menu principal, selecione a **Opção `[1]` (Treinamento Local)**.
 4. O console pedirá os parâmetros de treino (pressione **Enter** em cada uma para aceitar os padrões otimizados):
@@ -98,7 +98,7 @@ O script rodará o treino local, aproveitará a aceleração da GPU NVIDIA e cop
 
 1. Inicie a interface gráfica e o servidor:
    ```bash
-   python start_test.py
+   python3 start_test.py
    ```
 2. Acesse o dashboard no seu navegador (`http://localhost:8000`).
 3. No painel de controle (canto superior direito), mude o seletor de pesos para **"Modelo Personalizado (best.pt)"**.

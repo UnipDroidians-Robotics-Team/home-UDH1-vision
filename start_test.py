@@ -10,6 +10,14 @@ import threading
 import time
 import webbrowser
 
+# Garante compatibilidade exclusiva com Linux
+src_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+if src_path not in sys.path:
+    sys.path.insert(0, src_path)
+
+from vision.os_check import check_linux
+check_linux()
+
 HOST = "127.0.0.1"
 PORT = 8000
 URL  = f"http://{HOST}:{PORT}"
@@ -30,22 +38,14 @@ def is_port_in_use(host: str, port: int) -> bool:
 
 
 def find_browser_exe():
-    if sys.platform == "win32":
-        candidates = [
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        ]
-    else:
-        candidates = [
-            "/usr/bin/google-chrome",
-            "/usr/bin/chromium-browser",
-            "/usr/bin/firefox",
-            "/usr/bin/microsoft-edge",
-            "/usr/bin/chromium",
-            "/snap/bin/chromium"
-        ]
+    candidates = [
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/firefox",
+        "/usr/bin/microsoft-edge",
+        "/usr/bin/chromium",
+        "/snap/bin/chromium"
+    ]
     for path in candidates:
         if os.path.exists(path):
             return path
@@ -69,27 +69,6 @@ def monitor_browser_process() -> None:
 
 def open_browser(url: str) -> None:
     import webbrowser
-    import subprocess
-    import sys
-    
-    is_wsl = False
-    if sys.platform == "linux":
-        try:
-            with open("/proc/version", "r") as f:
-                if "microsoft" in f.read().lower():
-                    is_wsl = True
-        except Exception:
-            pass
-            
-    if is_wsl:
-        try:
-            # Aciona o navegador do host Windows a partir do WSL2
-            subprocess.run(["cmd.exe", "/c", "start", url.replace("&", "^&")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            print(f"[BROWSER] WSL: Navegador do host Windows acionado para: {url}")
-            return
-        except Exception:
-            pass
-            
     webbrowser.open(url)
     print(f"[BROWSER] Dashboard aberto em: {url}")
 
@@ -116,41 +95,25 @@ def close_browser() -> None:
 
 def kill_port(port: int) -> bool:
     """
-    Mata o processo que esta usando a porta (Windows & Linux).
+    Mata o processo que esta usando a porta (exclusivo para Linux).
     Retorna True se conseguiu matar.
     """
-    if sys.platform == "win32":
+    try:
+        # Tenta fuser
+        subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)
+        print(f"[SYS] Porta {port} liberada via fuser.")
+        return True
+    except Exception:
         try:
-            result = subprocess.run(
-                ["netstat", "-ano"],
-                capture_output=True, text=True
-            )
-            for line in result.stdout.splitlines():
-                if f":{port}" in line and "LISTENING" in line:
-                    pid = line.strip().split()[-1]
-                    subprocess.run(["taskkill", "/PID", pid, "/F"],
-                                   capture_output=True)
-                    print(f"[SYS] Processo da porta {port} (PID {pid}) encerrado.")
-                    return True
-        except Exception as e:
-            print(f"[ERRO] Nao foi possivel matar a porta {port}: {e}")
-    else:
-        try:
-            # Tenta fuser
-            subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)
-            print(f"[SYS] Porta {port} liberada via fuser.")
+            # Fallback para lsof
+            result = subprocess.run(["lsof", "-t", f"-i:{port}"], capture_output=True, text=True)
+            pids = result.stdout.strip().split()
+            for pid in pids:
+                os.kill(int(pid), signal.SIGKILL)
+            print(f"[SYS] Porta {port} liberada via lsof.")
             return True
-        except Exception:
-            try:
-                # Fallback para lsof
-                result = subprocess.run(["lsof", "-t", f"-i:{port}"], capture_output=True, text=True)
-                pids = result.stdout.strip().split()
-                for pid in pids:
-                    os.kill(int(pid), signal.SIGKILL)
-                print(f"[SYS] Porta {port} liberada via lsof.")
-                return True
-            except Exception as e:
-                print(f"[ERRO] Nao foi possivel liberar a porta {port}: {e}")
+        except Exception as e:
+            print(f"[ERRO] Nao foi possivel liberar a porta {port}: {e}")
     return False
 
 
@@ -162,11 +125,7 @@ def shutdown(signum=None, frame=None) -> None:
     global _server_pid
     if _server_pid:
         try:
-            if sys.platform == "win32":
-                subprocess.run(["taskkill", "/PID", str(_server_pid), "/T", "/F"],
-                               capture_output=True)
-            else:
-                os.kill(_server_pid, signal.SIGTERM)
+            os.kill(_server_pid, signal.SIGTERM)
             print(f"[SYS] Servidor (PID {_server_pid}) encerrado.")
         except Exception:
             pass
@@ -404,19 +363,13 @@ def ensure_venv():
         return
 
     venv_dir = ".venv"
-    if sys.platform == "win32":
-        venv_python = os.path.join(venv_dir, "Scripts", "python.exe")
-    else:
-        venv_python = os.path.join(venv_dir, "bin", "python")
+    venv_python = os.path.join(venv_dir, "bin", "python")
 
     if os.path.exists(venv_python):
         print(f"[BOOT] Detectamos execucao fora do ambiente virtual. Re-executando com '{venv_dir}'...")
         try:
             args = [venv_python] + sys.argv
-            if sys.platform != "win32":
-                os.execv(venv_python, args)
-            else:
-                sys.exit(subprocess.call(args))
+            os.execv(venv_python, args)
         except Exception as e:
             print(f"[BOOT] Falha ao re-executar com o ambiente virtual: {e}")
 

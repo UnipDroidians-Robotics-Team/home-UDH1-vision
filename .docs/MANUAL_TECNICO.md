@@ -6,9 +6,9 @@ Este documento detalha os aspectos de arquitetura, algoritmos, fluxos de dados e
 
 ## 1. Princípios de Design e Arquitetura (SOLID)
 
-O software segue estritamente a separação de preocupações definida em [`GEMINI.md`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/.agents/GEMINI.md). Nenhuma biblioteca específica de processamento gráfico ou hardware (OpenCV, PyTorch ou pyrealsense2) é acoplada diretamente à lógica do servidor web (`src/main.py`).
+O software segue estritamente a separação de preocupações definida em [`GEMINI.md`](../.agents/GEMINI.md). Nenhuma biblioteca específica de processamento gráfico ou hardware (OpenCV, PyTorch ou pyrealsense2) é acoplada diretamente à lógica do servidor web (`src/main.py`).
 
-### Interfaces Abstratas ([`interfaces.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/vision/interfaces.py))
+### Interfaces Abstratas ([`interfaces.py`](../src/vision/interfaces.py))
 
 - **`FrameSource`**: Contrato para aquisição de imagens. Abstrai a diferença de inicialização e captura entre uma câmera RealSense de alta performance e um fallback simulado.
 - **`PerceptionEngine`**: Contrato para algoritmos de processamento inteligente. Define os métodos `process()` e `draw_overlay()`, permitindo alternar de forma transparente entre o YOLOv8 e o detector facial.
@@ -43,7 +43,7 @@ graph TD
     end
 ```
 
-### Motor RealSense ([`realsense_source.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/vision/realsense_source.py))
+### Motor RealSense ([`realsense_source.py`](../src/vision/realsense_source.py))
 
 - **Alinhamento Espacial**: Utiliza a classe `rs.align` para projetar a malha de profundidade ($Z16$) exatamente em cima das coordenadas de pixels da imagem colorida ($RGB8$), corrigindo o paralaxe físico das lentes separadas da D457.
 - **Intrínsecos Dinâmicos**: A de-projeção é calibrada em tempo de execução consultando os dados focais oficiais do firmware da câmera física ligada:
@@ -53,7 +53,7 @@ graph TD
   intrinsics = color_stream.get_intrinsics()
   ```
 
-### Análise Cromática HSV (`ColorAnalyzer` em [`engines.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/vision/engines.py))
+### Análise Cromática HSV (`ColorAnalyzer` em [`engines.py`](../src/vision/engines.py))
 
 - Para classificar a cor dominante do objeto contido em uma bounding box, extrai-se uma sub-região (ROI) encolhida em **25% nas bordas**. Isso elimina os pixels do cenário de fundo e foca no miolo central do objeto.
 - A ROI é convertida de BGR para o espaço de cores **HSV** (Hue, Saturation, Value) e classificada baseando-se em limites de matiz típicos (0-180).
@@ -67,7 +67,7 @@ graph TD
 - O azimute de varredura lateral (Bearing) calcula a orientação angular em graus:
   - $Bearing = \text{arctan2}(X, Z) \times \frac{180}{\pi}$
 
-### Reconhecimento Facial Local ([`face_engine.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/vision/face_engine.py))
+### Reconhecimento Facial Local ([`face_engine.py`](../src/vision/face_engine.py))
 
 - **MTCNN**: Executa o corte e alinhamento geométrico de rostos no frame de vídeo.
 - **InceptionResnetV1 (VGGFace2)**: Processa o corte e gera um vetor de características faciais de 512 dimensões (embedding).

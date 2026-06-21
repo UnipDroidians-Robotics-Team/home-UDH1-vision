@@ -7,6 +7,9 @@ import json
 import threading
 import time
 import os
+from vision.os_check import check_linux
+check_linux()
+
 from contextlib import asynccontextmanager
 from typing import Set, Dict, Any, Optional
 
@@ -83,6 +86,7 @@ class SystemState:
         self.active_source: Optional[FrameSource] = None
         self.yolo_engine: Optional[YoloEngine] = None
         self.face_engine: Optional[Any] = None
+        self.inference_worker: Optional[Any] = None
         self.is_running: bool = False
         self.is_realsense_active: bool = False
         
@@ -127,12 +131,8 @@ class ConnectionManager:
         await asyncio.sleep(3.0)
         if len(state.websockets) == 0:
             print("[SYS] Nenhum cliente conectado por mais de 3 segundos. Encerrando o servidor...")
-            import sys
             import signal
-            if sys.platform == "win32":
-                os.kill(os.getpid(), signal.SIGTERM)
-            else:
-                os.kill(os.getpid(), signal.SIGINT)
+            os.kill(os.getpid(), signal.SIGINT)
 
     async def broadcast_json(self, data: Dict[str, Any]):
         if not state.websockets:
@@ -167,6 +167,117 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+class InferenceWorker:
+    """
+    Worker que processa inferências YOLOv8 e reconhecimento facial
+    em uma thread dedicada para não travar a transmissão de vídeo do dashboard.
+    """
+    def __init__(self):
+        self.frame_to_process: Optional[np.ndarray] = None
+        self.depth_to_process: Optional[np.ndarray] = None
+        self.source_to_process: Optional[FrameSource] = None
+        
+        self.enable_yolo: bool = True
+        self.enable_face: bool = False
+        self.enable_tracking: bool = True
+        
+        self.latest_yolo_detections: list = []
+        self.latest_face_detections: list = []
+        
+        self.lock = threading.Lock()
+        self.new_frame_event = threading.Event()
+        self.is_running: bool = False
+        self.thread: Optional[threading.Thread] = None
+
+    def start(self):
+        self.is_running = True
+        self.thread = threading.Thread(target=self._run, name="InferenceWorkerThread", daemon=True)
+        self.thread.start()
+        print("[INFERENCE] Worker de inferência assíncrona ativado.")
+
+    def stop(self):
+        self.is_running = False
+        self.new_frame_event.set()
+        if self.thread:
+            self.thread.join(timeout=1.0)
+            print("[INFERENCE] Worker de inferência assíncrona parado.")
+
+    def submit_frame(
+        self, 
+        color_frame: np.ndarray, 
+        depth_frame: Optional[np.ndarray], 
+        source: FrameSource,
+        enable_yolo: bool,
+        enable_face: bool,
+        enable_tracking: bool
+    ):
+        with self.lock:
+            # Substitui os frames antigos pelo mais novo (Frame Dropping)
+            self.frame_to_process = color_frame.copy() if color_frame is not None else None
+            self.depth_to_process = depth_frame.copy() if depth_frame is not None else None
+            self.source_to_process = source
+            self.enable_yolo = enable_yolo
+            self.enable_face = enable_face
+            self.enable_tracking = enable_tracking
+        self.new_frame_event.set()
+
+    def get_latest_detections(self):
+        with self.lock:
+            return list(self.latest_yolo_detections), list(self.latest_face_detections)
+
+    def _run(self):
+        while self.is_running:
+            self.new_frame_event.wait()
+            self.new_frame_event.clear()
+            
+            if not self.is_running:
+                break
+                
+            with self.lock:
+                color_frame = self.frame_to_process
+                depth_frame = self.depth_to_process
+                source = self.source_to_process
+                enable_yolo = self.enable_yolo
+                enable_face = self.enable_face
+                enable_tracking = self.enable_tracking
+                
+                # Consumidos
+                self.frame_to_process = None
+                self.depth_to_process = None
+                
+            if color_frame is None or source is None:
+                continue
+                
+            yolo_dets = []
+            if enable_yolo and state.yolo_engine is not None:
+                try:
+                    yolo_dets = state.yolo_engine.process(
+                        color_frame, depth_frame, source,
+                        tracking_enabled=enable_tracking
+                    )
+                except Exception as e:
+                    print(f"[INFERENCE] Erro no processamento YOLOv8: {e}")
+                    
+            face_dets = []
+            if enable_face:
+                if state.face_engine is None:
+                    try:
+                        from vision.face_engine import FaceRecognitionEngine
+                        state.face_engine = FaceRecognitionEngine()
+                    except Exception as e:
+                        print(f"[INFERENCE] Erro ao instanciar FaceRecognitionEngine: {e}")
+                        
+                if state.face_engine is not None:
+                    try:
+                        face_dets = state.face_engine.process(color_frame, depth_frame, source)
+                    except Exception as e:
+                        print(f"[INFERENCE] Erro no processamento Facial: {e}")
+                        
+            with self.lock:
+                self.latest_yolo_detections = yolo_dets
+                self.latest_face_detections = face_dets
+
+
 # --- LOOP DE PROCESSAMENTO DE VÍDEO EM SEGUNDO PLANO ---
 def video_processing_loop():
     """
@@ -196,6 +307,7 @@ def video_processing_loop():
     last_attempted_yolo_model = None
 
     while state.is_running:
+        start_time = time.time()
         with state.lock:
             current_source_type = state.input_source_type
             current_threshold = state.yolo_threshold
@@ -440,39 +552,37 @@ def video_processing_loop():
             synthetic_dets = getattr(state.active_source, "_synthetic_detections", [])
             detections.extend(synthetic_dets)
         else:
-            if current_enable_yolo and state.yolo_engine is not None:
+            # Submete o frame para o InferenceWorker processar paralelamente (Assíncrono)
+            if state.inference_worker is not None:
+                state.inference_worker.submit_frame(
+                    color_frame, depth_frame, state.active_source,
+                    enable_yolo=current_enable_yolo,
+                    enable_face=current_enable_face_rec,
+                    enable_tracking=current_enable_tracking
+                )
+                
+                # Obtém os resultados calculados mais recentes (assíncronos)
+                yolo_dets, face_dets = state.inference_worker.get_latest_detections()
+            else:
+                yolo_dets, face_dets = [], []
+                
+            # Desenha overlays correspondentes usando as detecções assíncronas no frame atual
+            if current_enable_yolo and state.yolo_engine is not None and len(yolo_dets) > 0:
                 try:
-                    yolo_detections = state.yolo_engine.process(
-                        color_frame, depth_frame, state.active_source, 
-                        tracking_enabled=current_enable_tracking
-                    )
                     annotated_frame = state.yolo_engine.draw_overlay(
-                        annotated_frame, yolo_detections, 
+                        annotated_frame, yolo_dets, 
                         show_trajectory=current_show_trajectory
                     )
-                    detections.extend(yolo_detections)
+                    detections.extend(yolo_dets)
                 except Exception as e:
-                    print(f"[CORE] Erro durante inferência YOLOv8: {e}")
+                    print(f"[CORE] Erro ao desenhar overlay YOLOv8: {e}")
                     
-            # Executa o reconhecimento facial se estiver habilitado
-            if current_enable_face_rec:
-                if state.face_engine is None:
-                    try:
-                        from vision.face_engine import FaceRecognitionEngine
-                        state.face_engine = FaceRecognitionEngine()
-                    except Exception as e:
-                        print(f"[CORE] Falha ao inicializar FaceRecognitionEngine: {e}")
-                
-                if state.face_engine is not None:
-                    try:
-                        face_detections = state.face_engine.process(color_frame, depth_frame, state.active_source)
-                        annotated_frame = state.face_engine.draw_overlay(annotated_frame, face_detections)
-                        detections.extend(face_detections)
-                    except Exception as e:
-                        print(f"[CORE] Erro durante inferência facial: {e}")
-                
-        # No início da iteração, capturar o tempo inicial
-        start_time = time.time()
+            if current_enable_face_rec and state.face_engine is not None and len(face_dets) > 0:
+                try:
+                    annotated_frame = state.face_engine.draw_overlay(annotated_frame, face_dets)
+                    detections.extend(face_dets)
+                except Exception as e:
+                    print(f"[CORE] Erro ao desenhar overlay facial: {e}")
 
         # Calcula o FPS
         frame_count += 1
@@ -616,6 +726,10 @@ async def lifespan(app):
         except Exception as e:
             print(f"[ROS 2] Erro ao inicializar integração no startup: {e}")
     
+    # Inicializa e inicia o InferenceWorker para processamento paralelo
+    state.inference_worker = InferenceWorker()
+    state.inference_worker.start()
+    
     # Inicia a thread de processamento de visão
     state.thread = threading.Thread(target=video_processing_loop, daemon=True)
     state.thread.start()
@@ -625,6 +739,9 @@ async def lifespan(app):
     
     # ——— SHUTDOWN ———
     state.is_running = False
+    if state.inference_worker:
+        state.inference_worker.stop()
+        state.inference_worker = None
     if state.thread:
         state.thread.join(timeout=2.0)
     if state.active_source:

@@ -61,14 +61,7 @@ def verify_environment():
                 except Exception:
                     pass
             
-            if not has_nvidia_gpu and sys.platform == "win32":
-                try:
-                    res = subprocess.run(["wmic", "path", "win32_VideoController", "get", "name"], capture_output=True, text=True)
-                    if "nvidia" in res.stdout.lower():
-                        has_nvidia_gpu = True
-                except Exception:
-                    pass
-                    
+
             if has_nvidia_gpu:
                 print("     [AVISO] Detectamos uma GPU NVIDIA no sistema, mas o PyTorch instalado não possui suporte a CUDA.")
                 gpu_but_cpu_torch = True

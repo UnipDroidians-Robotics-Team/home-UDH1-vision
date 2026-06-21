@@ -49,17 +49,10 @@ class FallbackSource(FrameSource):
                 
         # Caso seja índice numérico (câmera física)
         if isinstance(self.source_input, int):
-            backends_to_try = []
-            if sys.platform == "win32":
-                backends_to_try = [
-                    ("DSHOW", cv2.CAP_DSHOW),
-                    ("PADRAO/MSMF", None)
-                ]
-            else:
-                backends_to_try = [
-                    ("V4L2", cv2.CAP_V4L2),
-                    ("PADRAO", None)
-                ]
+            backends_to_try = [
+                ("V4L2", cv2.CAP_V4L2),
+                ("PADRAO", None)
+            ]
                 
             for name, backend_flag in backends_to_try:
                 print(f"[FALLBACK] Tentando inicializar câmera {self.source_input} com backend {name}...")

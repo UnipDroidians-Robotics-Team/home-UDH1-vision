@@ -6,7 +6,7 @@ Este manual descreve o passo a passo para configurar o ambiente virtual, instala
 
 ## 1. Requisitos de Sistema
 
-* **SO**: Windows 10/11 de 64 bits ou Linux (Ubuntu 22.04 LTS / WSL2).
+* **SO**: Linux (Ubuntu 22.04 LTS nativo - Homologado e Recomendado; compatível com outras distribuições Linux como Zorin OS 18.1).
 * **Python**: Versão 3.10 ou 3.11 (versão estável e recomendada: 3.11).
 * **Hardware**: Câmera Intel RealSense D457 conectada em porta **USB 3.0** nativa (ou webcam convencional para simulação).
 * **Aceleração (Opcional)**: Placa de vídeo dedicada Nvidia com drivers CUDA instalados (para execução de alto desempenho do YOLOv8 e do Reconhecimento Facial).
@@ -15,44 +15,26 @@ Este manual descreve o passo a passo para configurar o ambiente virtual, instala
 
 ## 2. Configuração do Ambiente e Instalação
 
-Abra um terminal (PowerShell no Windows ou Bash no Linux) na pasta raiz do projeto de Visão Computacional e execute:
+Abra um terminal Bash na pasta raiz do projeto de Visão Computacional e execute:
 
 ### Passo 1: Criar o Ambiente Virtual (.venv)
 
-* **No Windows (PowerShell)**:
-
-  ```powershell
-  python -m venv .venv
-  ```
-
-* **No Linux / WSL2**:
-
-  ```bash
-  python3 -m venv .venv
-  ```
+```bash
+python3 -m venv .venv
+```
 
 ### Passo 2: Ativar o Ambiente Virtual
 
-* **No Windows (PowerShell)**:
-
-  ```powershell
-  .venv\Scripts\Activate.ps1
-  ```
-
-* **No Linux / WSL2**:
-
-  ```bash
-  source .venv/bin/activate
-  ```
+```bash
+source .venv/bin/activate
+```
 
 ### Passo 3: Atualizar o Pip e Instalar as Dependências
 
-* **No Windows / Linux**:
-
-  ```bash
-  python -m pip install --upgrade pip
-  pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow mss
-  ```
+```bash
+python3 -m pip install --upgrade pip
+pip install -r requirements.txt
+```
 
 ---
 
@@ -89,7 +71,7 @@ Para rodar a interface de telemetria local e a percepção de visão no seu comp
 
 Para rodar a pilha completa do robô (Visão Computacional + Navegação Autônoma), siga as instruções de execução integrada abaixo:
 
-### Passo A: Estrutura do Workspace no Linux (WSL2)
+### Passo A: Estrutura do Workspace no Linux (Ubuntu 22.04 ou Zorin OS 18.1)
 
 Coloque ambos os projetos na pasta `src/` do seu workspace do ROS 2 Humble no Ubuntu:
 
@@ -107,29 +89,21 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
-### Passo B: Conexão e Redirecionamento de Periféricos (Windows para WSL2)
+### Passo B: Permissões de Dispositivos e Periféricos no Linux Nativo
 
-* **Arduino e LIDAR:** Conecte o robô e, em um terminal PowerShell como Administrador no Windows, execute o inicializador automatizado:
-
-  ```powershell
-  cd C:\Users\mayco\Documents\GitHub\Navigation_Unip_Droidians
-  python iniciar_robo.py
+* **Arduino, LIDAR e Sensores:** Ao plugar os cabos serial do robô, conceda as devidas permissões às portas de comunicação serial `/dev/ttyUSB*` ou `/dev/ttyACM*`:
+  
+  ```bash
+  sudo chmod 666 /dev/ttyUSB*
+  sudo chmod 666 /dev/ttyACM*
   ```
 
-  *(Isso mapeia os dispositivos automaticamente, concede as permissões serial e abre as janelas de controle por teclado).*
+* **Câmera RealSense:** Conecte o cabo da câmera RealSense diretamente a uma porta **USB 3.0** nativa do robô. O SDK `pyrealsense2` a identificará de forma transparente.
 
-* **Câmera RealSense:** Com a câmera RealSense conectada ao notebook, execute no PowerShell como Administrador:
+### Passo C: Inicialização dos Nós e Dashboard no Linux
 
-  ```powershell
-  usbipd list
-  # Identifique o BUSID da RealSense
-  usbipd attach --wsl --busid <BUSID_DA_REALSENSE>
-  ```
-
-### Passo C: Inicialização dos Nós
-
-1. **Nó de Movimentação e Sensores (Navegação):** O script `iniciar_robo.py` já abrirá a janela de teleoperação e os drivers básicos de roda e laser.
-2. **Nó de Visão Computacional (Visão):** Em um novo terminal do Ubuntu/WSL2, execute:
+1. **Nó de Movimentação e Sensores (Navegação):** Inicialize os drivers e controladores do robô.
+2. **Nó de Visão Computacional (Visão):** Em um terminal com suporte ao ROS 2 Humble, execute:
 
    ```bash
    cd ~/athome_ws
@@ -138,11 +112,10 @@ source install/setup.bash
    ros2 run computer_vision_unip_droidians vision_node
    ```
 
-3. **Dashboard Web (Opcional):** Para acompanhar os frames da câmera de profundidade e o radar cyberpunk no navegador do notebook, execute no Windows:
+3. **Dashboard Web:** Para monitorar o feed e radar localmente com interface visual:
 
-   ```powershell
-   cd C:\Users\mayco\Documents\GitHub\Computer_Vision_Unip_Droidians
-   .venv\Scripts\python.exe start_test.py
+   ```bash
+   python3 start_test.py
    ```
 
    Abra o navegador em `http://localhost:8000`.

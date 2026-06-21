@@ -16,15 +16,20 @@ import subprocess
 import shutil
 import locale
 
+# Garante compatibilidade exclusiva com Linux
+src_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+if src_path not in sys.path:
+    sys.path.insert(0, src_path)
+
+from vision.os_check import check_linux
+check_linux()
+
 # Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
 locale.getpreferredencoding = lambda: "UTF-8"
 
 def clear_terminal():
-    """Limpa a tela do terminal de acordo com a plataforma (Windows ou Linux/macOS)."""
-    if sys.platform == "win32":
-        os.system("cls")
-    else:
-        os.system("clear")
+    """Limpa a tela do terminal (Linux)."""
+    os.system("clear")
 
 def print_banner():
     """Exibe um cabeçalho gráfico estilizado no console indicando o nome do módulo."""
@@ -239,19 +244,13 @@ def ensure_venv():
         return
 
     venv_dir = ".venv"
-    if sys.platform == "win32":
-        venv_python = os.path.join(venv_dir, "Scripts", "python.exe")
-    else:
-        venv_python = os.path.join(venv_dir, "bin", "python")
+    venv_python = os.path.join(venv_dir, "bin", "python")
 
     if os.path.exists(venv_python):
         print(f"[BOOT] Detectamos execucao fora do ambiente virtual. Re-executando com '{venv_dir}'...")
         try:
             args = [venv_python] + sys.argv
-            if sys.platform != "win32":
-                os.execv(venv_python, args)
-            else:
-                sys.exit(subprocess.call(args))
+            os.execv(venv_python, args)
         except Exception as e:
             print(f"[BOOT] Falha ao re-executar com o ambiente virtual: {e}")
 

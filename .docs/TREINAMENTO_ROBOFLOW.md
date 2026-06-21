@@ -90,7 +90,7 @@ O script do projeto automatiza o download e o treinamento local, detectando e us
 1. Abra o terminal na pasta raiz do projeto com o ambiente virtual ativo.
 2. Execute o assistente de treinamento centralizado do projeto:
    ```bash
-   python start_train.py
+   python3 start_train.py
    ```
 3. No menu principal, digite **`2`** para selecionar a opção **"Treinamento via Roboflow"**.
 4. Insira as credenciais coletadas no **Passo 4** conforme solicitado no console:
@@ -114,7 +114,7 @@ O script vai:
 
 1. Inicialize a interface de testes e o servidor web rodando na raiz:
    ```bash
-   python start_test.py
+   python3 start_test.py
    ```
 2. No painel de controle localizado no lado direito da tela do navegador, altere a opção **"Fonte/Pesos do YOLOv8"** para **"Modelo Personalizado (best.pt)"**.
 3. O sistema começará a rodar a detecção em tempo real usando o seu modelo personalizado treinado!

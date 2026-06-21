@@ -16,6 +16,7 @@ Módulo de Visão Computacional Standalone de alta fidelidade desenvolvido para 
 
 ## 🛠️ Tecnologias e Dependências
 
+- **Plataforma Alvo (Homologação Oficial)**: Ubuntu 22.04 LTS (Jammy Jellyfish).
 - **Core**: Python 3.11, OpenCV 4.13.0, NumPy 1.26.4.
 - **Inteligência Artificial**: PyTorch 2.2.2 (CPU/CUDA), Ultralytics YOLOv8, facenet-pytorch, Hugging Face transformers.
 - **Hardware Integration**: pyrealsense2 (Intel RealSense SDK 2.0).
@@ -49,30 +50,30 @@ Computer_Vision_Unip_Droidians/
 
 ---
 
-## 🏁 Como Começar (Instalação Rápida)
+## 🏁 Como Começar (Instalação Rápida - Linux)
 
 1. **Clone o repositório** e entre na pasta.
 2. **Crie e ative o ambiente virtual**:
 
-   ```powershell
-   python -m venv .venv
-   .venv\Scripts\Activate.ps1
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
    ```
 
 3. **Instale as dependências**:
 
-   ```powershell
-   pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow mss
+   ```bash
+   pip install -r requirements.txt
    ```
 
 4. **Cadastre rostos conhecidos (Opcional)**:
 
-   Cole fotos frontais nítidas dos integrantes da equipe na pasta [`src/static/known_faces/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/static/known_faces/) salvando como `nome.jpg`.
+   Cole fotos frontais nítidas dos integrantes da equipe na pasta [`src/static/known_faces/`](file:///home/maycon/Documentos/GitHub/Computer_Vision_Unip_Droidians/src/static/known_faces/) salvando como `nome.jpg`.
 
 5. **Execute a aplicação com um único comando**:
  
-   ```powershell
-   python start_test.py
+   ```bash
+   python3 start_test.py
    ```
  
 6. Abra seu navegador em: **`http://127.0.0.1:8000`**
@@ -89,9 +90,9 @@ Para facilitar o desenvolvimento, fornecemos três scripts de entrada interativo
   - Verifica se a aceleração CUDA está ativa no PyTorch (mostra placa dedicada NVIDIA ativa como a RTX 4060).
   - Menu CLI para escolher entre **Treino Local** (imagens salvas em `datasets/custom_dataset/`) ou **Treino via Roboflow** (nuvem).
   - Limpa logs de rascunhos e organiza automaticamente os pesos gerados (`best.pt`) dentro da pasta `models/`.
-* **[`start_robot.py`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/start_robot.py) (Execução e Integração no Robô)**:
+* **[`start_robot.py`](file:///home/maycon/Documentos/GitHub/Computer_Vision_Unip_Droidians/start_robot.py) (Execução e Integração no Robô)**:
   - Analisa se o ambiente do ROS 2 está disponível (`rclpy`).
-  - Se rodar em máquina de desenvolvimento sem ROS 2 (Windows), fornece um tutorial passo a passo formatado de sourcing e compilação do colcon no Ubuntu.
+  - Se rodar em máquina de desenvolvimento sem ROS 2, fornece um tutorial passo a passo formatado de sourcing e compilação do colcon no Ubuntu.
   - Se rodar no robô com ROS 2 ativo:
     - **Opção 1**: Executar Nó Standalone headless (sem dashboard para economizar CPU no computador embarcado do robô).
     - **Opção 2**: Executar Ponte Híbrida (FastAPI Dashboard + Tópicos ROS 2).
@@ -99,7 +100,7 @@ Para facilitar o desenvolvimento, fornecemos três scripts de entrada interativo
 
 ---
  
-## 🤖 Integração com ROS 2 Humble (Linux / WSL2)
+## 🤖 Integração com ROS 2 Humble (Linux)
 
 O repositório é estruturado como um pacote nativo do ROS 2 (`ament_python`), permitindo sua compilação em workspaces como o `colcon`.
 
@@ -126,9 +127,9 @@ ros2 run computer_vision_unip_droidians vision_node
 
 ---
 
-## 🐧 Executando no Linux / WSL2 (Dashboard Web)
+## 🐧 Executando no Linux (Dashboard Web)
 
-O script `start_test.py` é totalmente multiplataforma. Para iniciar o painel web no Ubuntu ou WSL2:
+Para iniciar o painel web em sistemas Linux (como Ubuntu ou Zorin OS):
 ```bash
 
 # Ativar ambiente virtual linux
@@ -137,16 +138,16 @@ source .venv/bin/activate
 
 # Iniciar stack de visão
 
-python start_test.py
+python3 start_test.py
 ```
-*(No Linux, o script buscará automaticamente o navegador Google Chrome, Chromium ou Edge para abrir a janela do dashboard local).*
+*(O script buscará automaticamente o navegador Google Chrome, Chromium ou Firefox para abrir a janela do dashboard local).*
 
 ---
 
 ## 📘 Manuais Detalhados
 
-Para instruções aprofundadas, consulte a pasta [`docs/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs):
+Para instruções aprofundadas, consulte a pasta [`.docs/`](.docs/):
 
-* 📄 [Manual Prático de Instalação, Execução e Operação](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_PRATICO.md)
-* 📄 [Manual Técnico de Arquitetura](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/docs/MANUAL_TECNICO.md)
+* 📄 [Manual Prático de Instalação, Execução e Operação](.docs/MANUAL_PRATICO.md)
+* 📄 [Manual Técnico de Arquitetura](.docs/MANUAL_TECNICO.md)
 

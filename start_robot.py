@@ -19,16 +19,21 @@ import subprocess
 import threading
 import time
 
+# Garante compatibilidade exclusiva com Linux
+src_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+if src_path not in sys.path:
+    sys.path.insert(0, src_path)
+
+from vision.os_check import check_linux
+check_linux()
+
 HOST = "127.0.0.1"
 PORT = 8000
 _active_proc = None # Guarda referência do subprocesso em execução (FastAPI ou nó ROS 2)
 
 def clear_terminal():
-    """Limpa a tela do terminal de acordo com a plataforma (Windows ou Linux/macOS)."""
-    if sys.platform == "win32":
-        os.system("cls")
-    else:
-        os.system("clear")
+    """Limpa a tela do terminal (Linux)."""
+    os.system("clear")
 
 def print_banner():
     """Exibe um cabeçalho gráfico estilizado no console indicando a inicialização do módulo do Robô."""
@@ -48,46 +53,31 @@ def is_port_in_use(host: str, port: int) -> bool:
 def kill_port(port: int):
     """
     Libera a porta de rede informada matando os processos associados.
-    Suporta Windows (netstat/taskkill) e Linux/macOS (fuser/lsof).
-    Isso é vital para destravar portas ocupadas por servidores órfãos.
+    Exclusivo para Linux (fuser/lsof).
     """
-    if sys.platform == "win32":
+    try:
+        subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)
+    except Exception:
         try:
-            result = subprocess.run(["netstat", "-ano"], capture_output=True, text=True)
-            for line in result.stdout.splitlines():
-                if f":{port}" in line and "LISTENING" in line:
-                    pid = line.strip().split()[-1]
-                    subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+            result = subprocess.run(["lsof", "-t", f"-i:{port}"], capture_output=True, text=True)
+            pids = result.stdout.strip().split()
+            for pid in pids:
+                os.kill(int(pid), signal.SIGKILL)
         except Exception:
             pass
-    else:
-        try:
-            subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)
-        except Exception:
-            try:
-                result = subprocess.run(["lsof", "-t", f"-i:{port}"], capture_output=True, text=True)
-                pids = result.stdout.strip().split()
-                for pid in pids:
-                    os.kill(int(pid), signal.SIGKILL)
-            except Exception:
-                pass
+
 
 def shutdown_active_process():
     """
-    Encerra o processo ativo (`_active_proc`) de forma limpa, tentando enviar
-    um sinal SIGTERM/taskkill de árvore de processos. Garante que nenhuma câmera
-    física ou simulação permaneça travada como processo fantasma na memória.
+    Encerra o processo ativo (`_active_proc`) de forma limpa.
+    Garante que nenhuma câmera física ou simulação permaneça travada na memória.
     """
     global _active_proc
     if _active_proc:
         print("\n[SYS] Encerrando subprocesso de forma graciosa...")
         try:
-            if sys.platform == "win32":
-                # Finaliza o processo e seus descendentes (/T) de forma forçada (/F)
-                subprocess.run(["taskkill", "/PID", str(_active_proc.pid), "/T", "/F"], capture_output=True)
-            else:
-                _active_proc.terminate()
-                _active_proc.wait(timeout=2)
+            _active_proc.terminate()
+            _active_proc.wait(timeout=2)
         except Exception:
             try:
                 _active_proc.kill()
@@ -114,7 +104,7 @@ def print_ros2_tutorial():
     print("A integração nativa com o robô necessita do ecossistema ROS 2 Humble (Linux).")
     print("\nPara configurar o ambiente no robô ou no WSL2, siga estes passos:")
     print("-" * 70)
-    print("1. Certifique-se de estar rodando Ubuntu 22.04 LTS (nativo, WSL2 ou Docker).")
+    print("1. Certifique-se de estar rodando Ubuntu 22.04 LTS (nativo ou Docker).")
     print("2. Instale o ROS 2 Humble e o rclpy:")
     print("   \033[96msudo apt update && sudo apt install ros-humble-desktop python3-colcon-common-extensions\033[0m")
     print("3. Carregue as variáveis de ambiente do ROS 2:")
@@ -127,7 +117,7 @@ def print_ros2_tutorial():
     print("   \033[96msource install/setup.bash\033[0m")
     print("-" * 70)
     print("\nComo você deseja prosseguir?")
-    print("  [1] Executar em Modo de Simulação (FastAPI Standalone em Linux/Windows Sem ROS 2)")
+    print("  [1] Executar em Modo de Simulação (FastAPI Standalone em Linux Sem ROS 2)")
     print("  [2] Sair")
     
     try:
@@ -314,19 +304,13 @@ def ensure_venv():
         return
 
     venv_dir = ".venv"
-    if sys.platform == "win32":
-        venv_python = os.path.join(venv_dir, "Scripts", "python.exe")
-    else:
-        venv_python = os.path.join(venv_dir, "bin", "python")
+    venv_python = os.path.join(venv_dir, "bin", "python")
 
     if os.path.exists(venv_python):
         print(f"[BOOT] Detectamos execucao fora do ambiente virtual. Re-executando com '{venv_dir}'...")
         try:
             args = [venv_python] + sys.argv
-            if sys.platform != "win32":
-                os.execv(venv_python, args)
-            else:
-                sys.exit(subprocess.call(args))
+            os.execv(venv_python, args)
         except Exception as e:
             print(f"[BOOT] Falha ao re-executar com o ambiente virtual: {e}")
 
