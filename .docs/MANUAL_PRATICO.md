@@ -51,7 +51,7 @@ Abra um terminal (PowerShell no Windows ou Bash no Linux) na pasta raiz do proje
 
   ```bash
   python -m pip install --upgrade pip
-  pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow
+  pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow mss
   ```
 
 ---
@@ -193,10 +193,17 @@ O painel foi projetado com uma estética cyberpunk/dark premium utilizando princ
 
 #### Como Interpretar o Radar Espacial
 
-* O **Radar Espacial 3D (Top-Down)** posiciona geometricamente as detecções na horizontal e profundidade.
-* A **bolinha roxa central inferior** representa o robô (sua câmera RealSense D457).
-* Os semicírculos azuis concêntricos representam limites de **1 metro a 5 metros**.
+* O **Radar Espacial 3D (Top-Down)** posiciona geometricamente as detecções na horizontal e profundidade no display ampliado de **680x370px**.
+* A **bolinha roxa central inferior** representa o robô (sua câmera RealSense D457 ou o centro focal).
+* Os semicírculos azuis concêntricos representam limites de **0.5 metros a 2 metros** no display tático de varredura de curta distância.
 * Alvos em movimento deixam uma **cauda de rastros coloridos (fade)** que mostram a direção de movimentação do objeto no ambiente, essencial para navegação segura.
+
+#### Como Funciona a Telemetria ao Vivo
+
+* A tabela exibe as detecções ativas contendo classe, confiança (YOLO), distância em metros e cor dominante.
+* O sistema conta com **re-mapeamento de IDs locais** (ex: `Person #1`, `Cup #1`) gerados de forma sequencial para facilitar a leitura visual, em vez dos IDs numéricos globais e crescentes do ByteTrack.
+* O card de telemetria é protegido por scroll interno e limitado a **20 linhas simultâneas** com indicação visual caso existam mais alvos no ambiente, garantindo que o layout permaneça centralizado com o radar e o painel de controles (sidebar de **420px**).
+
 
 ---
 

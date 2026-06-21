@@ -62,7 +62,7 @@ Computer_Vision_Unip_Droidians/
 3. **Instale as dependências**:
 
    ```powershell
-   pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow
+   pip install opencv-python ultralytics mediapipe fastapi uvicorn numpy==1.26.4 pyrealsense2 facenet-pytorch torch==2.2.2 torchvision==0.17.2 pillow mss
    ```
 
 4. **Cadastre rostos conhecidos (Opcional)**:

@@ -74,3 +74,26 @@ graph TD
 - **Proximidade Euclidiana/Cosseno**: As semelhanças entre os embeddings ao vivo e o banco local de cadastros (`static/known_faces/`) são verificadas por distância de cosseno:
   - $\text{distancia} = 1.0 - \frac{A \cdot B}{\|A\| \|B\|}$
   - Threshold adotado: **0.50** (limiar ótimo para mitigar falsos positivos).
+
+---
+
+## 3. Otimizações de Frontend & UX (Sprint 5)
+
+### Atualizações por DOM Diffing Manual (`app.js`)
+Para evitar que a reconstrução completa do DOM com `innerHTML` dezenas de vezes por segundo cause *layout thrashing* e aumente excessivamente o uso de CPU, implementou-se uma lógica reativa baseada em diffing de nós usando o atributo `data-key` (composto por `class_name` + `local_id`):
+1. **Identificação**: Cada detecção recebe uma chave única estável.
+2. **Atualização cirúrgica**: O script localiza a linha pelo seletor `tr[data-key="${key}"]`. Se existir, atualiza apenas os nós de texto das colunas modificadas (ex: distância ou cor).
+3. **Remoção e Inserção**: Linhas que deixaram de ser reportadas nos pacotes WebSocket são removidas e novas linhas são inseridas preservando a ordenação.
+
+### Tradução de IDs de Rastreamento (Track IDs Locais)
+Os rastreadores do YOLO (ByteTrack/BoT-SORT) geram identificadores acumulativos globais (`track_id` cresce indefinidamente). Para melhorar a clareza operacional:
+* O frontend mantém um dicionário local associando cada classe a um contador sequencial.
+* Quando uma classe é detectada pela primeira vez no frame, ela recebe o identificador `#1`.
+* Se uma nova instância da classe surge, ela assume `#2`, e assim sucessivamente.
+* Se um objeto desaparece por mais de 60 frames da tela, seu número é reciclado no contador daquela classe.
+
+### Captura de Tela Multi-plataforma (Monitor Principal)
+No Linux, `PIL.ImageGrab.grab()` falha ou une incorretamente os monitores em ambientes de display duplo. Para contornar esta limitação:
+* O backend utiliza a biblioteca nativa C++ encapsulada no Python `mss` (`python-mss`).
+* O backend lê apenas o monitor de índice `1` (monitor primário), garantindo a captura do simulador ou jogo com menor overhead e eliminando imagens espelhadas ou esticadas.
+
