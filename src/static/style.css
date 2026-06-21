@@ -47,18 +47,18 @@ body {
     line-height: 1.6;
     overflow-x: hidden;
     min-height: 100vh;
-    padding: 24px;
+    padding: 16px 10px;
     background-image: 
         radial-gradient(at 10% 20%, rgba(138, 43, 226, 0.12) 0px, transparent 50%),
         radial-gradient(at 90% 80%, rgba(0, 229, 255, 0.08) 0px, transparent 50%);
 }
 
 .app-container {
-    max-width: 1600px;
+    max-width: 1800px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 20px;
 }
 
 /* App Header */
@@ -161,8 +161,8 @@ body {
 /* Main Grid Layout */
 .app-main-grid {
     display: grid;
-    grid-template-columns: 1fr 360px;
-    gap: 24px;
+    grid-template-columns: 1fr 420px;
+    gap: 20px;
     align-items: stretch;
 }
 
@@ -186,7 +186,7 @@ body {
     grid-row: 2;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1300px) {
     .app-main-grid {
         grid-template-columns: 1fr;
     }
@@ -208,17 +208,17 @@ body {
     border: 1px solid var(--border-color);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-soft);
-    padding: 24px;
+    padding: 20px;
     transition: var(--transition-smooth);
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
 }
 
 /* O card de streams se ajusta a altura natural do feed e possui espaçamento customizado */
 .streams-section.card {
     height: auto;
-    padding: 30px 35px;
+    padding: 24px 28px;
 }
 
 .card:hover {
@@ -731,18 +731,37 @@ input:checked + .slider:before {
 
 /* Telemetry Table */
 .telemetry-card.card {
-    flex: 1;
+    flex: 1;              /* Preenche o espaço restante do sidebar até o fundo */
     display: flex;
     flex-direction: column;
+    overflow: hidden;     /* Garante que o conteúdo não vaze o card */
 }
 
 .telemetry-table-wrapper {
-    flex: 1;
-    min-height: 200px;
+    flex: 1;              /* Preenche o card; o scroll interno cuida do overflow */
+    min-height: 80px;
     overflow-y: auto;
+    overflow-x: hidden;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     background: rgba(10, 11, 16, 0.4);
+    scroll-behavior: smooth;
+}
+
+/* Scrollbar estilizado para o painel de telemetria */
+.telemetry-table-wrapper::-webkit-scrollbar {
+    width: 5px;
+}
+.telemetry-table-wrapper::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.02);
+    border-radius: 3px;
+}
+.telemetry-table-wrapper::-webkit-scrollbar-thumb {
+    background: rgba(138, 43, 226, 0.4);
+    border-radius: 3px;
+}
+.telemetry-table-wrapper::-webkit-scrollbar-thumb:hover {
+    background: rgba(138, 43, 226, 0.65);
 }
 
 .telemetry-table {
@@ -785,6 +804,18 @@ input:checked + .slider:before {
     color: var(--text-muted);
     padding: 32px !important;
     font-style: italic;
+}
+
+/* Linha de overflow ("e mais N...") */
+.table-overflow-row td {
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-style: italic;
+    padding: 8px 16px !important;
+    background: rgba(138, 43, 226, 0.04);
+    border-top: 1px dashed rgba(138, 43, 226, 0.2) !important;
+    letter-spacing: 0.5px;
 }
 
 /* Dynamic Object/Color Badges */
@@ -862,7 +893,7 @@ input:checked + .slider:before {
 }
 
 .radar-canvas-wrapper {
-    flex: 0 0 560px;
+    flex: 0 0 680px;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -1130,3 +1161,40 @@ input:checked + .slider:before {
     font-size: 0.85rem;
 }
 
+/* ===== APP FOOTER ===== */
+.app-footer {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 14px 24px;
+    margin-top: 4px;
+    background: var(--bg-surface);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-soft);
+}
+
+.footer-text {
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+}
+
+.footer-highlight {
+    font-family: var(--font-header);
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    background: linear-gradient(135deg, var(--color-secondary) 0%, #c084fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    transition: var(--transition-smooth);
+}
+
+.app-footer:hover .footer-highlight {
+    filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.4));
+}

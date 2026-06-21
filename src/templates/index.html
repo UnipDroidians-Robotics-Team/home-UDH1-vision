@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=5">
+    <link rel="stylesheet" href="/static/style.css?v=16">
     <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
     <style>
         .header-controls-group {
@@ -129,7 +129,7 @@
                     </div>
                     <div class="radar-layout-container">
                         <div class="radar-canvas-wrapper">
-                            <canvas id="radar-canvas" width="560" height="330"></canvas>
+                            <canvas id="radar-canvas" width="680" height="370"></canvas>
                         </div>
                         <div class="radar-stats-panel">
                             <!-- SECAO 1: VARREDURA -->
@@ -284,11 +284,6 @@
                                     <input type="radio" name="video-view-mode" value="depth">
                                     <span class="radio-label">🌌 Mapa de Profundidade</span>
                                 </label>
-                                <!-- CANNY MODE -->
-                                <label class="radio-option">
-                                    <input type="radio" name="video-view-mode" value="edge">
-                                    <span class="radio-label">🔬 Detecção de Bordas (Canny)</span>
-                                </label>
                                 <!-- MOTION MODE -->
                                 <label class="radio-option">
                                     <input type="radio" name="video-view-mode" value="motion">
@@ -349,7 +344,13 @@
                 </section>
             </div>
         </main>
+
+        <!-- FOOTER -->
+        <footer class="app-footer">
+            <span class="footer-text">Created By <span class="footer-highlight">Dev Maycon</span></span>
+        </footer>
     </div>
-    <script src="/static/app.js?v=5"></script>
+
+    <script src="/static/app.js?v=10"></script>
 </body>
 </html>

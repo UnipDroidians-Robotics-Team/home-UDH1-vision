@@ -77,6 +77,41 @@
     let maxRadarRange = 5.0; // Alcance dinâmico em metros
     let showFovCone = true;  // Estado de renderização do cone de campo de visão (FOV)
 
+    // Limite de linhas exibidas na tabela de telemetria (evita explosão de layout)
+    const MAX_TELEMETRY_ROWS = 20;
+
+    // Cache da última renderização da telemetria para diff manual
+    let _lastTelemetryKeys = [];
+    let _lastTelemetryData = {}; // key -> {displayName, colorName, x, y, z, bearing}
+
+    // Mapeamento de IDs globais (ByteTrack) -> IDs locais sequenciais por classe
+    // Garante que o usuário veja Person #1, #2... em vez de Person #47, #83...
+    const _localIdMap = {};   // { "person_47": 1, "person_83": 2, ... }
+    const _localIdCounter = {}; // { "person": 2, ... }  -- próximo ID livre por classe
+    const _activeGlobalIds = new Set(); // IDs globais ativos no frame atual
+
+    function getLocalId(className, globalTrackId) {
+        const mapKey = `${className}_${globalTrackId}`;
+        if (!_localIdMap[mapKey]) {
+            if (!_localIdCounter[className]) _localIdCounter[className] = 1;
+            _localIdMap[mapKey] = _localIdCounter[className]++;
+        }
+        return _localIdMap[mapKey];
+    }
+
+    function pruneLocalIds(activeMapKeys) {
+        // Remove do mapa os IDs que não apareceram nos últimos frames
+        Object.keys(_localIdMap).forEach(k => {
+            if (!activeMapKeys.has(k)) {
+                const className = k.split('_').slice(0, -1).join('_');
+                delete _localIdMap[k];
+                // Quando não há mais nenhum track ativo dessa classe, reseta o contador
+                const stillHas = Object.keys(_localIdMap).some(mk => mk.startsWith(className + '_'));
+                if (!stillHas) delete _localIdCounter[className];
+            }
+        });
+    }
+
     // Estado da animação contínua do radar (165Hz)
     let latestDetections = [];
     let sweepAngle = Math.PI; // Inicia na horizontal esquerda (180 graus)
@@ -303,38 +338,122 @@
     }
 
     function renderTelemetryTable(detections) {
-        const count = detections.length;
-        telemetryCount.textContent = `${count} ${count === 1 ? 'Detectado' : 'Detectados'}`;
-        
-        if (count === 0) {
+        const total = detections.length;
+        telemetryCount.textContent = `${total} ${total === 1 ? 'Detectado' : 'Detectados'}`;
+
+        // --- Caso vazio ---
+        if (total === 0) {
+            _lastTelemetryKeys = [];
+            _lastTelemetryData = {};
             tableBody.innerHTML = `<tr><td colspan="3" class="table-empty">Nenhum objeto detectado no momento</td></tr>`;
             return;
         }
 
-        let html = "";
-        detections.forEach(det => {
-            const className = det.class;
+        // --- Fatia os dados ao limite máximo ---
+        const visible = detections.slice(0, MAX_TELEMETRY_ROWS);
+        const overflow = total - visible.length;
+
+        // Gera chave única e dados formatados de cada detecção visível
+        const newKeys = [];
+        const newData = {};
+        const activeMapKeys = new Set();
+        visible.forEach((det, idx) => {
             const trackId = det.track_id;
-            const displayClassName = trackId !== undefined && trackId !== null ? `${className} #${trackId}` : className;
-            const colorName = det.color;
-            const x = det.x_spatial.toFixed(2);
-            const y = det.y_spatial.toFixed(2);
-            const z = det.z_spatial.toFixed(2);
-            const bearing = det.bearing.toFixed(1);
-            
-            // Tratamento de classes de cores para mapear CSS
-            const cssColorClass = `badge-${colorName.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`;
-            
-            html += `
-                <tr>
-                    <td><span class="obj-badge">${displayClassName}</span></td>
-                    <td><span class="color-indicator-badge ${cssColorClass}">${colorName}</span></td>
-                    <td><span class="dist-badge">[${x}, ${y}, ${z}]m (${bearing}°)</span></td>
-                </tr>
-            `;
+            let key, displayName;
+            if (trackId !== undefined && trackId !== null) {
+                const localId = getLocalId(det.class, trackId);
+                const mapKey = `${det.class}_${trackId}`;
+                activeMapKeys.add(mapKey);
+                key = `${det.class}_local_${localId}`;
+                displayName = `${det.class} #${localId}`;
+            } else {
+                key = `${det.class}_idx_${idx}`;
+                displayName = det.class;
+            }
+            const colorNorm = det.color.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            newKeys.push(key);
+            newData[key] = {
+                displayName,
+                colorName: det.color,
+                colorClass: `badge-${colorNorm}`,
+                coords: `[${det.x_spatial.toFixed(2)}, ${det.y_spatial.toFixed(2)}, ${det.z_spatial.toFixed(2)}]m (${det.bearing.toFixed(1)}°)`
+            };
         });
-        
-        tableBody.innerHTML = html;
+
+        // Limpa IDs locais de tracks que saíram do frame
+        pruneLocalIds(activeMapKeys);
+
+        // --- Remove a linha de estado vazio (sem data-key) se ainda estiver presente ---
+        const emptyRow = tableBody.querySelector("tr td.table-empty");
+        if (emptyRow) emptyRow.closest("tr").remove();
+
+        // --- Diff: remove linhas que sumiram ---
+        const existingRows = {}; // key -> <tr>
+        Array.from(tableBody.querySelectorAll("tr[data-key]")).forEach(tr => {
+            existingRows[tr.dataset.key] = tr;
+        });
+
+        // Remove linhas obsoletas
+        Object.keys(existingRows).forEach(k => {
+            if (!newData[k]) {
+                existingRows[k].remove();
+                delete existingRows[k];
+            }
+        });
+
+        // Remove linha de overflow anterior se existir
+        const oldOverflow = tableBody.querySelector("tr.table-overflow-row");
+        if (oldOverflow) oldOverflow.remove();
+
+        // --- Adiciona / atualiza linhas ---
+        newKeys.forEach((key, idx) => {
+            const d = newData[key];
+            let tr = existingRows[key];
+
+            if (!tr) {
+                // Cria nova linha
+                tr = document.createElement("tr");
+                tr.dataset.key = key;
+                tr.innerHTML = `
+                    <td><span class="obj-badge"></span></td>
+                    <td><span class="color-indicator-badge"></span></td>
+                    <td><span class="dist-badge"></span></td>`;
+                existingRows[key] = tr;
+            }
+
+            // Atualiza apenas o que mudou
+            const [tdObj, tdColor, tdDist] = tr.children;
+            const spanObj   = tdObj.querySelector(".obj-badge");
+            const spanColor = tdColor.querySelector(".color-indicator-badge");
+            const spanDist  = tdDist.querySelector(".dist-badge");
+
+            if (spanObj.textContent !== d.displayName)
+                spanObj.textContent = d.displayName;
+            if (spanColor.textContent !== d.colorName) {
+                spanColor.textContent = d.colorName;
+                spanColor.className = `color-indicator-badge ${d.colorClass}`;
+            }
+            if (spanDist.textContent !== d.coords)
+                spanDist.textContent = d.coords;
+
+            // Reordena a linha na posição correta sem recriar
+            const rows = tableBody.querySelectorAll("tr[data-key]");
+            const currentAtIdx = rows[idx];
+            if (currentAtIdx !== tr) {
+                tableBody.insertBefore(tr, currentAtIdx || null);
+            }
+        });
+
+        // --- Linha de overflow discreta ---
+        if (overflow > 0) {
+            const overflowTr = document.createElement("tr");
+            overflowTr.className = "table-overflow-row";
+            overflowTr.innerHTML = `<td colspan="3">+${overflow} objeto${overflow > 1 ? 's' : ''} não exibido${overflow > 1 ? 's' : ''} — use o radar para visão completa</td>`;
+            tableBody.appendChild(overflowTr);
+        }
+
+        _lastTelemetryKeys = newKeys;
+        _lastTelemetryData = newData;
     }
 
     // --- LÓGICA DE RENDERIZAÇÃO DO RADAR ESPACIAL (Otimização 165Hz) ---
@@ -747,12 +866,6 @@
             mainStreamIcon.textContent = "🌌";
             mainStreamTitleText.textContent = "Mapa de Profundidade (Depth Map)";
             mainStreamBadge.style.display = "none";
-        } else if (selectedMode === "edge") {
-            mainStreamIcon.textContent = "🔬";
-            mainStreamTitleText.textContent = "Detecção de Bordas (Canny)";
-            mainStreamBadge.style.display = "inline-block";
-            mainStreamBadge.textContent = "OpenCV";
-            mainStreamBadge.className = "stream-badge badge-cyan";
         } else if (selectedMode === "motion") {
             mainStreamIcon.textContent = "🌊";
             mainStreamTitleText.textContent = "Mapa de Movimento (Frame Diff)";
