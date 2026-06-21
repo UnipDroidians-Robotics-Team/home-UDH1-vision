@@ -325,12 +325,13 @@ class YoloEngine(PerceptionEngine):
             pass
         
         imgsz = 320 if "cpu" in device.lower() else 640
+        use_half = "cuda" in device.lower()
         
         # Decide se usa predição simples ou rastreamento (ByteTrack)
         if tracking_enabled:
-            results = current_model.track(color_frame, persist=True, tracker="bytetrack.yaml", conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz)
+            results = current_model.track(color_frame, persist=True, tracker="bytetrack.yaml", conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz, half=use_half)
         else:
-            results = current_model(color_frame, conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz)
+            results = current_model(color_frame, conf=self.threshold, iou=0.45, verbose=False, imgsz=imgsz, half=use_half)
         
         detections = []
         is_sim = hasattr(source, "source_input") # Se tiver "source_input", é a classe FallbackSource (Simulação)
@@ -432,7 +433,8 @@ class YoloEngine(PerceptionEngine):
         """
         Desenha as caixas delimitadoras, o rastro de trajetória e o texto contendo "Objeto #ID | Cor | Coordenadas XYZ" no frame.
         """
-        annotated_frame = color_frame.copy()
+        annotated_frame = color_frame
+
         
         # 1. Desenhar trajetórias (fundo do overlay) se show_trajectory estiver ativado
         if show_trajectory and len(self.track_history) > 0:

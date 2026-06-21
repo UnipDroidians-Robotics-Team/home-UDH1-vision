@@ -54,7 +54,7 @@ class FaceRecognitionEngine(PerceptionEngine):
     Associa 3D coordinates e bearing espacial para plotagem no radar.
     """
     
-    def __init__(self, known_faces_dir: Optional[str] = None, threshold: float = 0.50, process_interval: int = 2):
+    def __init__(self, known_faces_dir: Optional[str] = None, threshold: float = 0.50, process_interval: int = 4):
         if known_faces_dir is None:
             self.known_faces_dir = os.path.join(
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
@@ -288,7 +288,7 @@ class FaceRecognitionEngine(PerceptionEngine):
         """
         Desenha overlays específicos para as faces detectadas.
         """
-        annotated_frame = color_frame.copy()
+        annotated_frame = color_frame
         
         for det in results:
             x1, y1, x2, y2 = det["box"]

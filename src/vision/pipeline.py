@@ -27,9 +27,6 @@ class VisionPipeline:
         """
         Gera a string base64 correspondente ao frame de saída de acordo com o modo de visualização.
         """
-        # Sempre atualiza a imagem em escala de cinza para o frame seguinte no loop de detecção de movimento
-        gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
-        
         result_base64 = ""
         
         if view_mode == "rgb":
@@ -46,6 +43,7 @@ class VisionPipeline:
             result_base64 = "data:image/jpeg;base64," + base64.b64encode(depth_bytes).decode('utf-8')
             
         elif view_mode == "edge":
+            gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
             blurred = cv2.GaussianBlur(gray, (5, 5), 0)
             edges = cv2.Canny(blurred, 40, 120)
             edge_bgr = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
@@ -53,8 +51,10 @@ class VisionPipeline:
             _, edge_jpg = cv2.imencode('.jpg', edge_bgr, [cv2.IMWRITE_JPEG_QUALITY, 75])
             edge_bytes = edge_jpg.tobytes()
             result_base64 = "data:image/jpeg;base64," + base64.b64encode(edge_bytes).decode('utf-8')
+            self._prev_gray = gray
             
         elif view_mode == "motion":
+            gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
             if self._prev_gray is not None and self._prev_gray.shape == gray.shape:
                 diff = cv2.absdiff(self._prev_gray, gray)
                 _, motion_mask = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
@@ -68,9 +68,8 @@ class VisionPipeline:
             _, motion_jpg = cv2.imencode('.jpg', motion_overlay, [cv2.IMWRITE_JPEG_QUALITY, 75])
             motion_bytes = motion_jpg.tobytes()
             result_base64 = "data:image/jpeg;base64," + base64.b64encode(motion_bytes).decode('utf-8')
+            self._prev_gray = gray
 
-        # Salva o frame atual como anterior
-        self._prev_gray = gray
         return result_base64
 
     def process_view_raw(
@@ -85,7 +84,6 @@ class VisionPipeline:
         Gera os bytes brutos do JPEG correspondente ao frame de saída de acordo com o modo de visualização.
         Evita a codificação em base64 no loop quente de vídeo, economizando CPU e banda de rede.
         """
-        gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
         img_bytes = b""
         
         if view_mode == "rgb":
@@ -100,14 +98,17 @@ class VisionPipeline:
             img_bytes = depth_jpg.tobytes()
             
         elif view_mode == "edge":
+            gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
             blurred = cv2.GaussianBlur(gray, (5, 5), 0)
             edges = cv2.Canny(blurred, 40, 120)
             edge_bgr = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
             edge_bgr[edges > 0] = [255, 220, 0]  # Âmbar neon
             _, edge_jpg = cv2.imencode('.jpg', edge_bgr, [cv2.IMWRITE_JPEG_QUALITY, 75])
             img_bytes = edge_jpg.tobytes()
+            self._prev_gray = gray
             
         elif view_mode == "motion":
+            gray = cv2.cvtColor(color_frame, cv2.COLOR_BGR2GRAY)
             if self._prev_gray is not None and self._prev_gray.shape == gray.shape:
                 diff = cv2.absdiff(self._prev_gray, gray)
                 _, motion_mask = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
@@ -120,7 +121,6 @@ class VisionPipeline:
                 motion_overlay = np.zeros_like(color_frame)
             _, motion_jpg = cv2.imencode('.jpg', motion_overlay, [cv2.IMWRITE_JPEG_QUALITY, 75])
             img_bytes = motion_jpg.tobytes()
+            self._prev_gray = gray
 
-        # Salva o frame atual como anterior
-        self._prev_gray = gray
         return img_bytes
