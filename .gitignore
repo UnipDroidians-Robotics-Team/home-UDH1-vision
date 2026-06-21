@@ -30,3 +30,10 @@ Thumbs.db
 
 # YOLO training outputs
 runs/
+
+# YOLO pre-trained weights (avoid pushing large binary files to Git)
+models/yolov8*.pt
+models/yolo*.pt
+# Allow tracking the custom trained model if desired
+!models/best.pt
+!models/README.md
