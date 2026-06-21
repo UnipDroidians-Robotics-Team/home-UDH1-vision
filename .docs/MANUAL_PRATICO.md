@@ -36,6 +36,22 @@ python3 -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+### Passo 4: Configurar as Variáveis de Ambiente (.env)
+
+Copie o arquivo de exemplo `.env.example` para `.env` e configure suas credenciais do Roboflow:
+
+```bash
+cp .env.example .env
+```
+
+Abra o arquivo `.env` e insira sua **Private API Key** do Roboflow (obtida em suas configurações de conta do Roboflow):
+
+```env
+ROBOFLOW_API_KEY=sua_chave_privada_aqui
+ROBOFLOW_WORKSPACE=maycons-workspace-tccno
+ROBOFLOW_WORKFLOW=find-trakinas
+```
+
 ---
 
 ## 3. Verificação do Ambiente
@@ -152,6 +168,16 @@ O painel foi projetado com uma estética cyberpunk/dark premium utilizando princ
 ```
 
 ### Instruções de Operação Passo a Passo
+
+#### Como usar o modelo do Roboflow (Nuvem)
+
+1. **Ativação**:
+   * No **Painel de Controle** (canto superior direito do Dashboard), localize o seletor **Fonte/Pesos do YOLOv8**.
+   * Escolha a opção **"Roboflow API (Nuvem - find-trakinas)"**.
+   * O pipeline de visão fará o chaveamento dinâmico (hot-swap) e passará a enviar os frames para processamento na nuvem da Roboflow através do workflow `find-trakinas`.
+2. **Requisitos**:
+   * Uma conexão ativa com a internet.
+   * O arquivo `.env` configurado corretamente com sua **Private API Key** do Roboflow para evitar erros de autenticação (401 Unauthorized).
 
 #### Como usar o Reconhecimento Facial
 

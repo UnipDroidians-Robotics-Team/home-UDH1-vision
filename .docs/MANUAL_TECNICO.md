@@ -11,7 +11,7 @@ O software segue estritamente a separação de preocupações definida em [`GEMI
 ### Interfaces Abstratas ([`interfaces.py`](../src/vision/interfaces.py))
 
 - **`FrameSource`**: Contrato para aquisição de imagens. Abstrai a diferença de inicialização e captura entre uma câmera RealSense de alta performance e um fallback simulado.
-- **`PerceptionEngine`**: Contrato para algoritmos de processamento inteligente. Define os métodos `process()` e `draw_overlay()`, permitindo alternar de forma transparente entre o YOLOv8 e o detector facial.
+- **`PerceptionEngine`**: Contrato para algoritmos de processamento inteligente. Define os métodos `process(..., tracking_enabled=...)` e `draw_overlay()`, permitindo alternar de forma transparente entre o YOLOv8 local, o Roboflow em nuvem e o detector facial.
 
 ---
 
@@ -27,9 +27,10 @@ graph TD
     subgraph Core de Visão (vision/)
         RS_Src & FB_Src --> |FrameSource API| Core[Video Processing Loop]
         Core --> |Cor e Profundidade| YOLO[YoloEngine]
+        Core --> |Imagem Colorida| RF[RoboflowEngine]
         Core --> |Recorte Facial| Face[FaceRecognitionEngine]
-        YOLO --> |HSV ROI| Color[ColorAnalyzer]
-        YOLO --> |Pixel central| Dist[DistanceEstimator]
+        YOLO & RF --> |HSV ROI| Color[ColorAnalyzer]
+        YOLO & RF --> |Pixel central| Dist[DistanceEstimator]
     end
 
     subgraph Backend FastAPI (main.py)
@@ -52,6 +53,11 @@ graph TD
   color_stream = profile.get_stream(rs.stream.color).as_video_stream_profile()
   intrinsics = color_stream.get_intrinsics()
   ```
+
+### Motor Roboflow em Nuvem (`RoboflowEngine` em [`engines.py`](../src/vision/engines.py))
+
+- **Consumo Serverless**: Consome a API REST do Roboflow através do `inference-sdk`. Os frames capturados no OpenCV são enviados de forma thread-safe e otimizada (usando um semáforo de concorrência `threading.Lock`) para a nuvem.
+- **Formato Unificado**: Retorna as marcações espaciais 3D (coordenadas cartesianas, distância e cores dominantes) mapeadas para o mesmo esquema estruturado do `YoloEngine`, permitindo o chaveamento dinâmico instantâneo (*hot-swap*) sem quebras de layout.
 
 ### Análise Cromática HSV (`ColorAnalyzer` em [`engines.py`](../src/vision/engines.py))
 

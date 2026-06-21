@@ -77,9 +77,14 @@ dataset = version.download("yolov8")
 
 Extraia e guarde as seguintes informações contidas nesse código:
 * **Private API Key**: A sequência de texto após `api_key=`. *Atenção: Não compartilhe esta chave publicamente!*
-* **Workspace ID**: O nome do seu workspace (ex: `droidians-robotica`).
-* **Project ID**: O nome do projeto no Roboflow (ex: `detect-droidians-parts`).
+* **Workspace ID**: O nome do seu workspace (ex: `maycons-workspace-tccno`).
+* **Project ID**: O nome do projeto no Roboflow (ex: `find-trakinas`).
 * **Version**: O número da versão do dataset (geralmente `1`).
+
+> [!IMPORTANT]
+> **Diferença entre Chaves no Roboflow**:
+> * **Private API Key (Chave Privada)**: Geralmente é um código alfanumérico obtido em **User Settings -> API Keys** (`https://app.roboflow.com/settings/api`). É esta chave que você deve usar no arquivo `.env` para o SDK Python.
+> * **Publishable API Key (Chave Pública)**: Começa com o prefixo `rf_` e serve apenas para bibliotecas client-side de navegador (como `inference.js`). Se você usá-la no Python, receberá um erro de autenticação `401 Unauthorized`.
 
 ---
 
@@ -118,6 +123,27 @@ O script vai:
    ```
 2. No painel de controle localizado no lado direito da tela do navegador, altere a opção **"Fonte/Pesos do YOLOv8"** para **"Modelo Personalizado (best.pt)"**.
 3. O sistema começará a rodar a detecção em tempo real usando o seu modelo personalizado treinado!
+
+---
+
+### Passo 7: Inferência Direta via Roboflow Workflows (Sem Treinamento Local)
+
+Se você desenhou um pipeline de detecção avançado no Roboflow (como o workflow **`find-trakinas`** no workspace **`maycons-workspace-tccno`**), você não precisa baixar o dataset ou rodar o treinamento no seu computador para usá-lo:
+
+1. **Configurar as Credenciais**:
+   * No diretório raiz do projeto, certifique-se de que o arquivo `.env` está configurado corretamente:
+     ```env
+     ROBOFLOW_API_KEY=sua_private_api_key_real_da_conta
+     ROBOFLOW_WORKSPACE=maycons-workspace-tccno
+     ROBOFLOW_WORKFLOW=find-trakinas
+     ```
+2. **Iniciar o Dashboard**:
+   ```bash
+   python start_test.py
+   ```
+3. **Alternar para a Nuvem**:
+   * No painel de controle (canto superior direito), mude o seletor **Fonte/Pesos do YOLOv8** para **"Roboflow API (Nuvem - find-trakinas)"**.
+   * O sistema passará a delegar o processamento dos frames para os servidores do Roboflow através da API do `inference-sdk`, devolvendo as detecções, distâncias e cores com a mesma interface tática do radar 3D.
 
 ---
 
