@@ -30,6 +30,7 @@ Thumbs.db
 
 # YOLO training outputs
 runs/
+*.cache
 
 # YOLO pre-trained weights (avoid pushing large binary files to Git)
 models/yolov8*.pt
