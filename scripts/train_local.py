@@ -5,6 +5,8 @@ import os
 import sys
 import shutil
 import locale
+import yaml
+import re
 from datetime import datetime
 
 # Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
@@ -83,10 +85,33 @@ def main():
         print(f"[YOLO] Dispositivo de treinamento: {train_device} "
               f"({'GPU NVIDIA' if train_device == 0 else 'CPU'})")
         
-        # Gerar timestamp para separar os treinos em subpastas organizadas por data e hora
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        run_name = f"train_{timestamp}"
+        # Ler o nome da classe principal do dataset.yaml para nomear a pasta
+        class_name = "Custom"
+        try:
+            with open(yaml_path, 'r', encoding='utf-8') as f:
+                yaml_data = yaml.safe_load(f)
+                first_class = yaml_data.get('names', {}).get(0, 'Custom')
+                class_name = str(first_class).capitalize()
+        except Exception:
+            pass
+            
         project_dir = os.path.abspath("runs/local_training")
+        
+        # Encontrar o próximo número incremental
+        n = 1
+        if os.path.exists(project_dir):
+            existing_runs = [d for d in os.listdir(project_dir) if os.path.isdir(os.path.join(project_dir, d))]
+            # Expressão regular para casar com train_<numero>_<classe>
+            pattern = re.compile(rf"^train_(\d+)_{class_name}$", re.IGNORECASE)
+            numbers = []
+            for d in existing_runs:
+                match = pattern.match(d)
+                if match:
+                    numbers.append(int(match.group(1)))
+            if numbers:
+                n = max(numbers) + 1
+                
+        run_name = f"train_{n}_{class_name}"
         
         # Executa o treino
         results = model.train(
