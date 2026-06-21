@@ -411,8 +411,14 @@ def video_processing_loop():
                 except Exception as e:
                     print(f"[CORE] Falha ao iniciar RealSense física: {e}")
                     if current_source_type == "realsense":
-                        # Forçou RealSense mas deu erro: cria Dummy/Simulador
-                        state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+                        # Fallback inteligente para câmera integrada (laptop)
+                        laptop_idx = 1
+                        for idx in range(10):
+                            name = get_video_device_name(idx)
+                            if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back"]):
+                                laptop_idx = idx
+                                break
+                        state.active_source = FallbackSource(source_input=laptop_idx, width=w, height=h, fps=camera_fps)
                         state.is_realsense_active = False
                     else:
                         # Auto mode: fallback para webcam comum
@@ -421,15 +427,31 @@ def video_processing_loop():
                         state.is_realsense_active = False
             elif current_source_type == "laptop":
                 # Câmera do Notebook (Integrada)
-                # Procura a primeira câmera convencional funcional nos índices 0 e 1
                 found = False
-                for idx in [0, 1]:
+                target_indices = []
+                # Filtra dispositivos que contêm palavras-chave de câmera integrada e exclui câmeras virtuais
+                for idx in range(10):
+                    name = get_video_device_name(idx)
+                    if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back", "laptop"]):
+                        if not any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual", "realsense"]):
+                            target_indices.append(idx)
+                
+                # Fallback ordenado se nenhuma for detectada pelo nome
+                if not target_indices:
+                    target_indices = [1, 2, 0]
+                else:
+                    for idx in [1, 2, 0]:
+                        if idx not in target_indices:
+                            target_indices.append(idx)
+                            
+                for idx in target_indices:
                     try:
                         print(f"[CORE] Tentando abrir câmera do notebook no índice {idx}...")
                         candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
-                            print(f"[CORE] Câmera do notebook ativada no índice {idx}.")
+                            dev_name = get_video_device_name(idx)
+                            print(f"[CORE] Câmera do notebook ativada no índice {idx} ({dev_name}).")
                             found = True
                             break
                         if candidate:
@@ -438,20 +460,38 @@ def video_processing_loop():
                         print(f"[CORE] Erro ao testar câmera do notebook no índice {idx}: {e}")
                 
                 if not found:
-                    print("[CORE] Nenhuma câmera do notebook respondeu. Forçando índice 0.")
-                    state.active_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+                    print("[CORE] Nenhuma câmera do notebook respondeu. Forçando índice 1.")
+                    state.active_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "webcam":
-                # Câmera USB Externa (Única opção para outras câmeras plugadas)
-                # Procura a câmera nos índices 1, 2, 0
+                # Câmera USB (Externa)
                 found = False
-                for idx in [1, 2, 0]:
+                target_indices = []
+                # Filtra dispositivos externos (não virtuais e não integrados)
+                for idx in range(10):
+                    name = get_video_device_name(idx)
+                    if name:
+                        is_virtual = any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual"])
+                        is_integrated = any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back", "laptop"])
+                        is_realsense = "realsense" in name.lower()
+                        if not is_virtual and not is_integrated and not is_realsense:
+                            target_indices.append(idx)
+                
+                if not target_indices:
+                    target_indices = [2, 1, 0]
+                else:
+                    for idx in [2, 1, 0]:
+                        if idx not in target_indices:
+                            target_indices.append(idx)
+                            
+                for idx in target_indices:
                     try:
                         print(f"[CORE] Tentando abrir câmera USB externa no índice {idx}...")
                         candidate = FallbackSource(source_input=idx, width=w, height=h, fps=camera_fps)
                         if candidate.cap and candidate.cap.isOpened():
                             state.active_source = candidate
-                            print(f"[CORE] Câmera USB externa ativada no índice {idx}.")
+                            dev_name = get_video_device_name(idx)
+                            print(f"[CORE] Câmera USB externa ativada no índice {idx} ({dev_name}).")
                             found = True
                             break
                         if candidate:
@@ -460,17 +500,16 @@ def video_processing_loop():
                         print(f"[CORE] Erro ao testar câmera USB externa no índice {idx}: {e}")
                 
                 if not found:
-                    print("[CORE] Nenhuma câmera USB externa respondeu. Forçando índice 1.")
-                    state.active_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
+                    print("[CORE] Nenhuma câmera USB externa respondeu. Forçando índice 2.")
+                    state.active_source = FallbackSource(source_input=2, width=w, height=h, fps=camera_fps)
                 state.is_realsense_active = False
             elif current_source_type == "wifi":
                 # Câmera Wi-Fi (Iriun Webcam / DroidCam)
-                # Tenta primeiro encontrar um dispositivo cujo nome contenha "Iriun" ou "DroidCam" ou "loopback" ou "Virtual"
                 found = False
                 target_indices = []
                 for idx in range(10):
                     name = get_video_device_name(idx)
-                    if name and ("iriun" in name.lower() or "droidcam" in name.lower() or "loopback" in name.lower() or "virtual" in name.lower()):
+                    if name and any(k in name.lower() for k in ["iriun", "droidcam", "loopback", "virtual"]):
                         target_indices.append(idx)
                 
                 if not target_indices:
