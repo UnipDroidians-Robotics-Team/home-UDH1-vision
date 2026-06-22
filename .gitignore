@@ -39,3 +39,6 @@ models/yolo*.pt
 # Allow tracking the custom trained model if desired
 !models/best.pt
 !models/README.md
+
+# Uploaded videos
+src/static/uploads/

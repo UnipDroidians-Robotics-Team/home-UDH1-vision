@@ -7,8 +7,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=16">
-    <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
+    <link rel="stylesheet" href="/static/style.css?v=17">
+    <link rel="icon" href="/static/favicon.ico?v=2" type="image/x-icon">
+    <link rel="icon" href="/static/logo.png?v=2" type="image/png">
     <style>
         .header-controls-group {
             display: flex !important;
@@ -67,7 +68,7 @@
         <!-- HEADER -->
         <header class="app-header">
             <div class="header-logo">
-                <div class="logo-icon">🤖</div>
+                <img src="/static/logo.png" class="logo-img" alt="UNIP Droidians Logo" style="width: 50px; height: 50px; border-radius: 50%; object-fit: cover;" />
                 <div class="logo-text">
                     <h1>UD-H1 Vision Stack</h1>
                     <span class="subtitle">Droidians Computer Vision Suite</span>
@@ -191,10 +192,17 @@
                                     <option value="wifi">Câmera Wi-Fi (Iriun Webcam / DroidCam)</option>
                                     <option value="realsense" {% if realsense_available %}selected{% endif %}>Câmera do Projeto (Intel RealSense D457)</option>
                                     <option value="ros_topic">Tópicos do ROS 2 (Compartilhado)</option>
-                                    <option value="webcam">Câmera USB (Externa)</option>
-                                    <option value="video">Arquivo de Vídeo (Simulado)</option>
+                                    <option value="video">Arquivo de Vídeo (Escolher Arquivo...)</option>
                                     <option value="screen">Captura de Tela (Desktop)</option>
                                 </select>
+                                <input type="file" id="video-file-input" accept="video/*" style="display: none;" />
+                            </div>
+                            <!-- CONTAINER DE UPLOAD DE VÍDEO -->
+                            <div id="video-upload-container" style="display: none; margin-top: 10px;">
+                                <button type="button" id="btn-choose-video" class="control-btn" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(138, 43, 226, 0.15); border: 1px solid rgba(138, 43, 226, 0.4); color: #e0e0e0; padding: 8px 12px; border-radius: 6px; cursor: pointer; transition: all 0.3s ease; font-family: inherit; font-size: 0.9rem; font-weight: 500;">
+                                    <span>📁</span> Escolher Arquivo de Vídeo
+                                </button>
+                                <div id="video-file-name" style="margin-top: 6px; font-size: 0.8rem; color: #a0a0a0; text-align: center; word-break: break-all;">Nenhum vídeo carregado</div>
                             </div>
                         </div>
 
@@ -209,7 +217,7 @@
                                     <option value="yolov8s.pt">YOLOv8 Small (Equilibrado - 11.2M)</option>
                                     <option value="yolov8m.pt">YOLOv8 Medium (Alta Acurácia - 25.9M)</option>
                                     <option value="custom">Modelo Personalizado (best.pt)</option>
-                                    <option value="roboflow">Roboflow API (Nuvem - find-trakinas)</option>
+                                    <option value="trakinas">Roboflow API (Nuvem - Trakinas)</option>
                                 </select>
                             </div>
                         </div>
@@ -352,6 +360,6 @@
         </footer>
     </div>
 
-    <script src="/static/app.js?v=10"></script>
+    <script src="/static/app.js?v=15"></script>
 </body>
 </html>

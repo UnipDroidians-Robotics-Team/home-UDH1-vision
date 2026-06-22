@@ -626,7 +626,7 @@ class RoboflowEngine(PerceptionEngine):
         if not self.workspace_name:
             self.workspace_name = os.environ.get("ROBOFLOW_WORKSPACE", "maycons-workspace-tccno")
         if not self.workflow_id:
-            self.workflow_id = os.environ.get("ROBOFLOW_WORKFLOW", "find-trakinas")
+            self.workflow_id = os.environ.get("ROBOFLOW_WORKFLOW", "trakinas")
         if not self.api_url:
             self.api_url = os.environ.get("ROBOFLOW_API_URL", "https://detect.roboflow.com")
 
@@ -640,10 +640,17 @@ class RoboflowEngine(PerceptionEngine):
             
         try:
             from inference_sdk import InferenceHTTPClient
-            self.client = InferenceHTTPClient(
-                api_url=self.api_url,
-                api_key=self.api_key
-            )
+            # Tentar o método moderno de inicialização .init() primeiro para compatibilidade com versões mais recentes
+            if hasattr(InferenceHTTPClient, "init"):
+                self.client = InferenceHTTPClient.init(
+                    api_url=self.api_url,
+                    api_key=self.api_key
+                )
+            else:
+                self.client = InferenceHTTPClient(
+                    api_url=self.api_url,
+                    api_key=self.api_key
+                )
             print(f"[Roboflow] Cliente HTTP da API inicializado com sucesso para: {self.api_url}")
         except ImportError:
             print("[Roboflow] AVISO: A biblioteca 'inference-sdk' não está instalada. Execute: pip install inference-sdk")

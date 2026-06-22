@@ -240,14 +240,16 @@ class FaceRecognitionEngine(PerceptionEngine):
                     cx = x1 + box_w // 2
                     cy = y1 + box_h // 2
                     
-                    # Estimar distância até a pessoa (usando bounding box da cabeça)
                     is_sim = hasattr(source, "source_input")
                     distance = DistanceEstimator.get_distance(
                         source=source,
                         center=(cx, cy),
                         class_name="person",
                         box_height=box_h * 5, # Multiplica por 5 para simular altura inteira de pessoa
-                        is_simulation=is_sim
+                        is_simulation=is_sim,
+                        y2=y2,
+                        frame_height=h,
+                        box_width=box_w
                     )
                     
                     # Coordenadas espaciais 3D

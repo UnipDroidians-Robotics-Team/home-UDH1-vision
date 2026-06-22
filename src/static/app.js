@@ -33,6 +33,7 @@
     // Controles
     const sourceSelect = document.getElementById("input-source-select");
     const cameraResolutionSelect = document.getElementById("camera-resolution-select");
+    let lastValidSource = sourceSelect ? sourceSelect.value : "laptop";
 
     function adjustSelectWidth() {
         if (!cameraResolutionSelect) return;
@@ -272,6 +273,15 @@
             if (textEl) {
                 textEl.textContent = data.camera_error;
                 textEl.style.color = "var(--color-danger)"; // Cor vermelha neon
+            }
+        } else if (data.is_loading) {
+            statusCameraPill.className = "status-pill status-inactive";
+            statusCameraText.textContent = "Carregando...";
+            noSignalMain.style.display = "none";
+            const textEl = noSignalMain.querySelector(".no-signal-text");
+            if (textEl) {
+                textEl.textContent = "AGUARDANDO SINAL...";
+                textEl.style.color = "";
             }
         } else {
             // Restaura o estado normal do texto de sinal se a câmera estiver ok
@@ -805,7 +815,10 @@
         const savedRadarRange = localStorage.getItem("droidians_radar_range");
         const savedFovCone = localStorage.getItem("droidians_fov_cone");
         
-        if (savedSource !== null) sourceSelect.value = savedSource;
+        if (savedSource !== null) {
+            sourceSelect.value = savedSource;
+            lastValidSource = savedSource;
+        }
         if (savedResolution !== null) cameraResolutionSelect.value = savedResolution;
         adjustSelectWidth();
         if (savedYolo !== null) yoloToggle.checked = (savedYolo === "true");
@@ -829,6 +842,18 @@
         if (savedFovCone !== null) {
             radarFovToggle.checked = (savedFovCone === "true");
             showFovCone = (savedFovCone === "true");
+        }
+        updateVideoContainerVisibility();
+    }
+
+    function updateVideoContainerVisibility() {
+        const container = document.getElementById("video-upload-container");
+        if (container) {
+            if (sourceSelect.value === "video") {
+                container.style.display = "block";
+            } else {
+                container.style.display = "none";
+            }
         }
     }
 
@@ -879,7 +904,138 @@
     }
 
     // --- BIND DE EVENT LISTENERS ---
-    sourceSelect.addEventListener("change", sendSettings);
+    sourceSelect.addEventListener("change", function(e) {
+        updateVideoContainerVisibility();
+        if (sourceSelect.value === "video") {
+            const fileInput = document.getElementById("video-file-input");
+            if (fileInput) {
+                fileInput.value = "";
+                fileInput.click();
+            }
+        } else {
+            lastValidSource = sourceSelect.value;
+            sendSettings();
+        }
+    });
+
+    const btnChooseVideo = document.getElementById("btn-choose-video");
+    if (btnChooseVideo) {
+        btnChooseVideo.addEventListener("click", function() {
+            const fileInput = document.getElementById("video-file-input");
+            if (fileInput) {
+                fileInput.value = "";
+                fileInput.click();
+            }
+        });
+    }
+
+    const videoFileInput = document.getElementById("video-file-input");
+    if (videoFileInput) {
+        videoFileInput.addEventListener("change", function(e) {
+            if (videoFileInput.files.length > 0) {
+                const file = videoFileInput.files[0];
+                const fileNameDiv = document.getElementById("video-file-name");
+                
+                if (btnChooseVideo) {
+                    btnChooseVideo.disabled = true;
+                    btnChooseVideo.innerHTML = `<span>⏳</span> Enviando (0%)...`;
+                }
+                if (fileNameDiv) {
+                    fileNameDiv.textContent = file.name;
+                    fileNameDiv.style.color = "#a0a0a0";
+                }
+                
+                sourceSelect.disabled = true;
+                
+                const formData = new FormData();
+                formData.append("file", file);
+                
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", "/upload_video", true);
+                
+                xhr.upload.onprogress = function(progressEvent) {
+                    if (progressEvent.lengthComputable) {
+                        const percentComplete = Math.round((progressEvent.loaded / progressEvent.total) * 100);
+                        if (btnChooseVideo) {
+                            btnChooseVideo.innerHTML = `<span>⏳</span> Enviando (${percentComplete}%)...`;
+                        }
+                    }
+                };
+                
+                xhr.onload = function() {
+                    sourceSelect.disabled = false;
+                    if (btnChooseVideo) {
+                        btnChooseVideo.disabled = false;
+                        btnChooseVideo.innerHTML = `<span>📁</span> Escolher Arquivo de Vídeo`;
+                    }
+                    if (xhr.status === 200) {
+                        try {
+                            const data = JSON.parse(xhr.responseText);
+                            if (data.success) {
+                                console.log("[UPLOAD] Vídeo enviado com sucesso:", data.video_path);
+                                lastValidSource = "video";
+                                if (fileNameDiv) {
+                                    fileNameDiv.textContent = `Ativo: ${data.filename}`;
+                                    fileNameDiv.style.color = "#00e676";
+                                }
+                                
+                                if (socket && socket.readyState === WebSocket.OPEN) {
+                                    saveSettings();
+                                    const payload = {
+                                        action: "update_settings",
+                                        source: "video",
+                                        video_file_path: data.video_path,
+                                        camera_resolution: cameraResolutionSelect.value,
+                                        enable_yolo: yoloToggle.checked,
+                                        yolo_model: yoloModelSelect.value,
+                                        enable_face_rec: faceRecToggle.checked,
+                                        enable_tracking: true,
+                                        show_trajectory: trajectoryToggle.checked,
+                                        threshold: parseFloat(thresholdRange.value) / 100,
+                                        view_mode: currentViewMode
+                                    };
+                                    socket.send(JSON.stringify(payload));
+                                }
+                            } else {
+                                alert("Erro ao carregar o vídeo: " + data.error);
+                                sourceSelect.value = lastValidSource;
+                                updateVideoContainerVisibility();
+                            }
+                        } catch (err) {
+                            alert("Erro ao ler resposta do servidor.");
+                            sourceSelect.value = lastValidSource;
+                            updateVideoContainerVisibility();
+                        }
+                    } else {
+                        alert("Erro no upload do arquivo.");
+                        sourceSelect.value = lastValidSource;
+                        updateVideoContainerVisibility();
+                    }
+                };
+                
+                xhr.onerror = function() {
+                    sourceSelect.disabled = false;
+                    if (btnChooseVideo) {
+                        btnChooseVideo.disabled = false;
+                        btnChooseVideo.innerHTML = `<span>📁</span> Escolher Arquivo de Vídeo`;
+                    }
+                    alert("Erro de conexão ao fazer upload.");
+                    sourceSelect.value = lastValidSource;
+                    updateVideoContainerVisibility();
+                };
+                
+                xhr.send(formData);
+            } else {
+                sourceSelect.value = lastValidSource;
+                updateVideoContainerVisibility();
+            }
+        });
+        
+        videoFileInput.addEventListener("cancel", function(e) {
+            sourceSelect.value = lastValidSource;
+            updateVideoContainerVisibility();
+        });
+    }
     cameraResolutionSelect.addEventListener("change", function() {
         adjustSelectWidth();
         sendSettings();

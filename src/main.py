@@ -16,8 +16,8 @@ from typing import Set, Dict, Any, Optional
 import cv2
 import numpy as np
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, UploadFile, File
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -360,7 +360,8 @@ def change_source_async_task(
             old_source.release()
         except Exception as e:
             print(f"[CORE-ASYNC] Erro ao liberar fonte anterior: {e}")
-        time.sleep(0.3)  # Delay rápido de segurança para liberação física no SO
+        # Aumentado para 0.8s para garantir que o SO Linux libere completamente o descritor V4L2 da câmera
+        time.sleep(0.8)
 
     # 2. Inicialização da nova fonte
     new_source = None
@@ -382,13 +383,7 @@ def change_source_async_task(
             except Exception as e:
                 print(f"[CORE-ASYNC] Falha ao iniciar RealSense física: {e}")
                 if target_source_type == "realsense":
-                    laptop_idx = 1
-                    for idx in range(10):
-                        name = get_video_device_name(idx)
-                        if name and any(k in name.lower() for k in ["facing", "integrated", "built-in", "acer", "front", "back"]):
-                            laptop_idx = idx
-                            break
-                    new_source = FallbackSource(source_input=laptop_idx, width=w, height=h, fps=camera_fps)
+                    new_source = None
                     is_realsense = False
                 else:
                     new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
@@ -403,7 +398,7 @@ def change_source_async_task(
                         target_indices.append(idx)
             
             if not target_indices:
-                target_indices = [1, 2]
+                target_indices = [0, 1, 2]
                         
             for idx in target_indices:
                 try:
@@ -419,7 +414,7 @@ def change_source_async_task(
                     print(f"[CORE-ASYNC] Erro no índice {idx}: {e}")
             
             if not found:
-                new_source = FallbackSource(source_input=1, width=w, height=h, fps=camera_fps)
+                new_source = None
             is_realsense = False
         elif target_source_type == "webcam":
             found = False
@@ -434,7 +429,7 @@ def change_source_async_task(
                         target_indices.append(idx)
             
             if not target_indices:
-                target_indices = [2]
+                target_indices = [0, 1, 2]
                         
             for idx in target_indices:
                 try:
@@ -450,7 +445,7 @@ def change_source_async_task(
                     print(f"[CORE-ASYNC] Erro no índice {idx}: {e}")
             
             if not found:
-                new_source = FallbackSource(source_input=2, width=w, height=h, fps=camera_fps)
+                new_source = None
             is_realsense = False
         elif target_source_type == "wifi":
             found = False
@@ -477,7 +472,7 @@ def change_source_async_task(
                     print(f"[CORE-ASYNC] Erro no índice {idx}: {e}")
             
             if not found:
-                new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+                new_source = None
             is_realsense = False
         elif target_source_type == "video":
             new_source = FallbackSource(source_input=video_file_path, width=w, height=h, allow_synthetic=True, fps=camera_fps)
@@ -488,14 +483,14 @@ def change_source_async_task(
                 new_source = ScreenSource()
             except Exception as e:
                 print(f"[CORE-ASYNC] Falha ao iniciar ScreenSource: {e}")
-                new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+                new_source = None
             is_realsense = False
         else:
             new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
             is_realsense = False
     except Exception as e:
         print(f"[CORE-ASYNC] Erro catastrófico ao criar nova fonte: {e}")
-        new_source = FallbackSource(source_input=0, width=w, height=h, fps=camera_fps)
+        new_source = None
         is_realsense = False
 
     # 3. Atualiza o estado global
@@ -520,7 +515,7 @@ def video_processing_loop():
     
     # Inicializa o modelo selecionado no estado
     try:
-        if state.yolo_model_name == "roboflow":
+        if state.yolo_model_name in ["roboflow", "trakinas"]:
             from vision.engines import RoboflowEngine
             state.yolo_engine = RoboflowEngine(threshold=state.yolo_threshold)
         else:
@@ -532,6 +527,7 @@ def video_processing_loop():
 
     last_source_type = None
     last_camera_resolution = None
+    last_video_file_path = None
     fps_time = time.time()
     frame_count = 0
     fps = 0.0
@@ -559,8 +555,8 @@ def video_processing_loop():
         engine_model = getattr(state.yolo_engine, "model_path", "")
         target_model = current_yolo_model
         
-        if target_model == "roboflow":
-            pass
+        if target_model in ["roboflow", "trakinas"]:
+            target_model = "roboflow"
         elif target_model == "custom":
             target_model = os.path.join("models", "best.pt")
         elif not os.path.isabs(target_model) and not "/" in target_model and not "\\" in target_model:
@@ -578,8 +574,10 @@ def video_processing_loop():
                 else:
                     state.yolo_engine.change_model(target_model)
             
-        # Verifica se o dispositivo de entrada ou a resolução mudou e se não há uma troca em andamento
-        if (current_source_type != last_source_type or current_camera_resolution != last_camera_resolution) and not state.is_switching_source:
+        # Verifica se o dispositivo de entrada, a resolução ou o arquivo de vídeo mudou e se não há uma troca em andamento
+        if (current_source_type != last_source_type or 
+            current_camera_resolution != last_camera_resolution or
+            (current_source_type == "video" and current_video_file_path != last_video_file_path)) and not state.is_switching_source:
             # Reseta o rastreador
             if state.yolo_engine is not None:
                 state.yolo_engine.reset_tracker()
@@ -613,11 +611,12 @@ def video_processing_loop():
             
             last_source_type = current_source_type
             last_camera_resolution = current_camera_resolution
+            last_video_file_path = current_video_file_path
             frame_count = 0
             fps_time = time.time()
 
-        # Se estiver trocando de fonte ou a fonte for nula, gera e transmite o frame de transição fluido
-        if state.is_switching_source or state.active_source is None:
+        # Se estiver trocando de fonte, gera e transmite o frame de transição fluido
+        if state.is_switching_source:
             # Configura largura/altura provisórias baseadas na resolução atual
             w, h = 1280, 720
             parts = current_camera_resolution.split('x')
@@ -663,7 +662,13 @@ def video_processing_loop():
             continue
 
         # Captura os frames (Cor e Profundidade)
-        success, color_frame, depth_frame = state.active_source.read_frames()
+        if state.active_source is None:
+            success = False
+            color_frame = None
+            depth_frame = None
+            consecutive_failures = max(consecutive_failures, 30)
+        else:
+            success, color_frame, depth_frame = state.active_source.read_frames()
         
         if not success or color_frame is None:
             consecutive_failures += 1
@@ -687,7 +692,7 @@ def video_processing_loop():
                 if current_source_type == "wifi":
                     error_msg = "Câmera Wi-Fi não conectada. Certifique-se de que o aplicativo Iriun/DroidCam esteja aberto no celular e PC."
                 elif current_source_type == "realsense":
-                    error_msg = "Câmera Intel RealSense física não detectada nas portas USB."
+                    error_msg = "Câmera Intel RealSense D457 não detectada. Certifique-se de que o dispositivo está conectado."
                 elif current_source_type == "webcam":
                     error_msg = "Webcam USB externa não detectada ou em uso."
                 elif current_source_type == "laptop":
@@ -973,6 +978,36 @@ async def get_dashboard(request: Request):
     return templates.TemplateResponse(request=request, name="index.html", context={"realsense_available": REALSENSE_AVAILABLE})
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    """Retorna o favicon do site."""
+    return FileResponse(os.path.join(static_dir, "favicon.ico"))
+
+
+@app.post("/upload_video")
+async def upload_video(file: UploadFile = File(...)):
+    """Recebe um arquivo de vídeo do usuário e salva localmente."""
+    try:
+        # Garante que a pasta static/uploads existe
+        uploads_dir = os.path.join(static_dir, "uploads")
+        os.makedirs(uploads_dir, exist_ok=True)
+        
+        # Salva o arquivo com o nome original (limpo)
+        filename = os.path.basename(file.filename)
+        filename = filename.replace(" ", "_")
+        dest_path = os.path.join(uploads_dir, filename)
+        
+        with open(dest_path, "wb") as buffer:
+            while content := await file.read(1024 * 1024):
+                buffer.write(content)
+                
+        print(f"[SYS] Vídeo enviado com sucesso: {dest_path}")
+        return {"success": True, "video_path": dest_path, "filename": filename}
+    except Exception as e:
+        print(f"[SYS] Erro ao fazer upload do vídeo: {e}")
+        return {"success": False, "error": str(e)}
+
+
 # --- ENDPOINT WEBSOCKET ---
 
 @app.websocket("/ws/stream")
@@ -992,6 +1027,8 @@ async def websocket_endpoint(websocket: WebSocket):
                         state.yolo_threshold = float(cmd["threshold"])
                     if "source" in cmd:
                         state.input_source_type = str(cmd["source"])
+                    if "video_file_path" in cmd:
+                        state.video_file_path = str(cmd["video_file_path"])
                     if "camera_resolution" in cmd:
                         state.camera_resolution = str(cmd["camera_resolution"])
                     if "enable_yolo" in cmd:
