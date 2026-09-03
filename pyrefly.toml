@@ -1,8 +1,9 @@
 # pyrefly.toml — Droidians CV Dashboard
 # Documentacao: https://pyrefly.org/en/stable/configuration/
 
-# Python do ambiente virtual (nao o Windows Store Python)
-python-interpreter-path = "C:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/.venv/Scripts/python.exe"
+# Sem 'python-interpreter-path': o pyrefly detecta automaticamente o .venv
+# ativo do clone local. Nunca fixe aqui um caminho absoluto de uma maquina
+# especifica — quebra para todos os outros membros da equipe.
 
 # Diretorios de busca de modulos
 search-path = ["src", "."]

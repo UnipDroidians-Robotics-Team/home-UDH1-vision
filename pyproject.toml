@@ -1,10 +1,12 @@
 [tool.pyrefly]
-# Usa o Python do ambiente virtual local em vez do Windows Store Python.
-# Isso resolve os erros "Cannot find module" e "Could not find name".
-python-interpreter-path = "C:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/.venv/Scripts/python.exe"
+# A configuracao efetiva do pyrefly vive em pyrefly.toml (tem precedencia sobre
+# este bloco). Mantido aqui apenas para editores que leem so o pyproject.toml.
+#
+# Sem 'python-interpreter-path': o interpretador do .venv local e detectado
+# automaticamente. Nao fixe caminhos absolutos de maquinas especificas.
 
-# Inclui a pasta src/ no caminho de busca de módulos
+# Inclui a pasta src/ no caminho de busca de modulos
 search-path = ["src", "."]
 
-# Ignora erros em imports que não podem ser resolvidos estaticamente
+# Ignora erros em imports que nao podem ser resolvidos estaticamente
 ignore-missing-imports = true

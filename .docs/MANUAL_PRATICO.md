@@ -94,7 +94,7 @@ Coloque ambos os projetos na pasta `src/` do seu workspace do ROS 2 Humble no Ub
 ```text
 ~/athome_ws/src/
 ├── Navigation_Unip_Droidians/
-└── Computer_Vision_Unip_Droidians/
+└── home-UDH1-vision/
 ```
 
 Compile o workspace a partir do diretório raiz:
@@ -182,7 +182,7 @@ O painel foi projetado com uma estética cyberpunk/dark premium utilizando princ
 #### Como usar o Reconhecimento Facial
 
 1. **Cadastramento de Rostos**:
-   * Acesse a pasta [`src/static/known_faces/`](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/src/static/known_faces/).
+   * Acesse a pasta [`src/static/known_faces/`](../src/static/known_faces/).
    * Salve fotos frontais nítidas das pessoas que deseja cadastrar.
    * Nomeie o arquivo com o nome da pessoa (ex: `maycon.jpg` ou `joao.jpg`). O nome do arquivo será usado como o rótulo exibido na tela.
 

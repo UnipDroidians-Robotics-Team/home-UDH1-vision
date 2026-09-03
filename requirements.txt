@@ -1,12 +1,23 @@
+# --- Core de visao computacional ---
 opencv-python
-ultralytics
-mediapipe
-fastapi
-uvicorn
 numpy<2
-pyrealsense2
-websockets
+
+# --- Inteligencia artificial / inferencia ---
+ultralytics
 facenet-pytorch
 pillow
+
+# --- Backend web (Dashboard FastAPI) ---
+fastapi
+uvicorn
+websockets
+jinja2           # exigido por fastapi.templating.Jinja2Templates
+python-multipart # exigido pelo endpoint /upload_video (UploadFile/File)
+
+# --- Hardware / captura ---
+pyrealsense2
 mss
+
+# --- Utilitarios ---
+pyyaml           # usado por scripts/train_local.py
 inference-sdk

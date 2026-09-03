@@ -1040,7 +1040,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     if "view_mode" in cmd:
                         state.view_mode = str(cmd["view_mode"])
                     if "enable_tracking" in cmd:
-                        state.enable_tracking = True
+                        state.enable_tracking = bool(cmd["enable_tracking"])
                     if "show_trajectory" in cmd:
                         state.show_trajectory = bool(cmd["show_trajectory"])
                 print(f"[WS] Configurações atualizadas: {cmd}")

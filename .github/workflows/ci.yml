@@ -30,3 +30,14 @@ jobs:
     - name: Run Environment Verification
       run: |
         python scripts/test_env.py
+
+    # Importa de fato a aplicacao FastAPI. Pega dependencias exigidas apenas na
+    # DEFINICAO das rotas (ex.: python-multipart para /upload_video), que a
+    # verificacao de ambiente acima nao detecta.
+    - name: App Import Smoke Test
+      run: |
+        python scripts/smoke_test_app.py
+
+    - name: Validate Dataset Configuration
+      run: |
+        python scripts/check_dataset.py

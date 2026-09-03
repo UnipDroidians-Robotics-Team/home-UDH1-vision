@@ -33,14 +33,14 @@ def load_env_credentials():
         except Exception as e:
             print(f"[Aviso] Erro ao carregar arquivo .env: {e}")
             
-    # Fallbacks padrão caso não estejam no .env
+    # Fallback para variaveis de ambiente do sistema
     if not api_key:
-        api_key = "gBGIdZX1zHZfx09Hc4Sa"
+        api_key = os.environ.get("ROBOFLOW_API_KEY", "")
     if not workspace:
-        workspace = "maycons-workspace-tccno"
+        workspace = os.environ.get("ROBOFLOW_WORKSPACE", "")
     if not workflow:
-        workflow = "find-trakinas-pack"
-        
+        workflow = os.environ.get("ROBOFLOW_WORKFLOW", "")
+
     return api_key, workspace, workflow
 
 def test_inference_sdk_installed():
@@ -219,11 +219,23 @@ def main():
     from inference_sdk import InferenceHTTPClient
     
     api_key, workspace, workflow = load_env_credentials()
-    
+
+    if not api_key or not workspace or not workflow:
+        print("=" * 70)
+        print("[ERRO] Credenciais do Roboflow ausentes.")
+        print("=" * 70)
+        print("Crie um arquivo '.env' na raiz do projeto (baseado em '.env.example') com:")
+        print("  ROBOFLOW_API_KEY=sua_private_api_key_aqui")
+        print("  ROBOFLOW_WORKSPACE=seu_workspace_aqui")
+        print("  ROBOFLOW_WORKFLOW=seu_workflow_aqui")
+        print("Nunca versione a sua chave privada no repositorio.")
+        print("=" * 70)
+        sys.exit(1)
+
     print("=" * 70)
     print("          ROBOFLOW WEBRTC STREAMING CLIENT INTEGRADO")
     print("=" * 70)
-    print(f"API Key:   {'***' + api_key[-4:] if api_key else 'NÃO ENCONTRADA'}")
+    print(f"API Key:   {'***' + api_key[-4:]}")
     print(f"Workspace: {workspace}")
     print(f"Workflow:  {workflow}")
     print("=" * 70)

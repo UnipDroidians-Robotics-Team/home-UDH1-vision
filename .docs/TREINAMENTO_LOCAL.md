@@ -60,13 +60,18 @@ datasets/custom_dataset/
 
 O arquivo **`datasets/custom_dataset.yaml`** diz ao YOLO onde as fotos estão localizadas e quais são os nomes das classes. Abra o arquivo no editor e configure-o da seguinte forma:
 
-```yaml
-# Caminho absoluto para a raiz do seu dataset local
-path: /home/maycon/Documentos/GitHub/Computer_Vision_Unip_Droidians/datasets/custom_dataset
+> **Importante:** não use a chave `path:` com um caminho absoluto da sua máquina —
+> isso quebra o treino para todos os outros membros da equipe. Omitindo `path:`,
+> o Ultralytics usa o diretório do próprio `.yaml` como raiz do dataset, e os
+> caminhos abaixo passam a funcionar em qualquer clone.
+> (Um `path:` *relativo* também não resolve: o Ultralytics o interpreta a partir
+> do `DATASETS_DIR` global, tipicamente `~/datasets`.)
 
-# Subpastas de imagens (relativas ao 'path' acima)
-train: images/train
-val: images/val
+```yaml
+# Sem 'path:' — a raiz do dataset é a pasta deste .yaml (datasets/)
+# Subpastas de imagens, relativas a datasets/
+train: custom_dataset/images/train
+val: custom_dataset/images/val
 
 # Mapeamento numérico das classes
 # O índice (0, 1...) deve seguir exatamente a mesma ordem criada no Makesense.ai

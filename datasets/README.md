@@ -47,7 +47,7 @@ datasets/
      1: copo
    ```
 6. **Iniciar o Treinamento**:
-   Rode o script [train_custom.py](file:///c:/Users/mayco/Documents/GitHub/Computer_Vision_Unip_Droidians/scripts/train_custom.py) ou execute a linha de comando do YOLO apontando para seu `data.yaml`:
+   Rode o script [train_custom.py](../scripts/train_custom.py) ou execute a linha de comando do YOLO apontando para seu `data.yaml`:
    ```powershell
    yolo task=detect mode=train model=yolov8n.pt data=datasets/data.yaml epochs=100 imgsz=640
    ```
