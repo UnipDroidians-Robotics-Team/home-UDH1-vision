@@ -42,3 +42,8 @@ models/yolo*.pt
 
 # Uploaded videos
 src/static/uploads/
+# Os skills ficam versionados em .claude/skills/ como arquivos reais (Apache-2.0),
+# para a equipe receber tudo no clone sem precisar rodar o instalador.
+# O 'skills add' instala em .agents/ e cria symlink com caminho ABSOLUTO desta
+# maquina - quebra em outro clone. Depois de instalar, mova o conteudo para
+# .claude/skills/ como arquivo real e apague .agents/.

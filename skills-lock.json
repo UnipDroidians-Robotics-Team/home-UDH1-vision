@@ -385,11 +385,29 @@
       "skillPath": "plugins/review/skills/review-pr/SKILL.md",
       "computedHash": "f0e96f9446c2d75ce487f73d2f1f662267ab229ae46ff904decdc8ff359989e8"
     },
+    "roboflow": {
+      "source": "./local",
+      "sourceType": "local",
+      "skillPath": "roboflow/SKILL.md",
+      "computedHash": "220a77519dc581f3c4c81cb570abbfcb258895c5a2b3292cc4e12e24d2e5094f"
+    },
+    "robot-perception": {
+      "source": "arpitg1304/robotics-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/robot-perception/SKILL.md",
+      "computedHash": "bd4bb1991f18346044f1533d9bfd320ecf48b20f923c605c8dc8f1bec0c7ba06"
+    },
     "root-cause-tracing": {
       "source": "neolabhq/context-engineering-kit",
       "sourceType": "github",
       "skillPath": "plugins/kaizen/skills/root-cause-tracing/SKILL.md",
       "computedHash": "84214415f9d366e047a8925f562e3b72ada0b06cedf8614d7ef91aef92e92d2a"
+    },
+    "ros2": {
+      "source": "arpitg1304/robotics-agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/ros2/SKILL.md",
+      "computedHash": "6a9c42e550e2a9b215ac69b10f61e28911f1e1e2cc289e8d99271d1f36c9465d"
     },
     "ros2-development": {
       "source": "arpitg1304/robotics-agent-skills",
@@ -402,12 +420,6 @@
       "sourceType": "github",
       "skillPath": "skills/ros2-robotics/SKILL.md",
       "computedHash": "1538202a07efdc14482af45531f891cec5b29784d902f1b31075196e3953c694"
-    },
-    "roboflow": {
-      "source": "local",
-      "sourceType": "local",
-      "skillPath": "roboflow/SKILL.md",
-      "computedHash": "220a77519dc581f3c4c81cb570abbfcb258895c5a2b3292cc4e12e24d2e5094f"
     },
     "setup-arxiv-mcp": {
       "source": "neolabhq/context-engineering-kit",
