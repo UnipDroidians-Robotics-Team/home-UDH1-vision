@@ -10,6 +10,7 @@ from .interfaces import FrameSource
 ROS2_AVAILABLE = False
 try:
     import rclpy
+    from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image, CameraInfo
     ROS2_AVAILABLE = True
 except ImportError:
@@ -21,13 +22,16 @@ class RosTopicSource(FrameSource):
     Assina tópicos de Imagem e Profundidade publicados por drivers como o realsense2_camera.
     """
     
-    def __init__(self, node, color_topic: str = '/camera/camera/color/image_raw', depth_topic: str = '/camera/camera/aligned_depth_to_color/image_raw'):
+    def __init__(self, node, color_topic: str = '/camera/camera/color/image_raw', depth_topic: str = '/camera/camera/aligned_depth_to_color/image_raw', callback_group=None):
         if not ROS2_AVAILABLE:
             raise RuntimeError("ROS 2 (rclpy/sensor_msgs) não está disponível no ambiente atual.")
             
         self.node = node
         self.color_topic = color_topic
         self.depth_topic = depth_topic
+        # Grupo de callbacks dedicado: permite que as imagens continuem chegando
+        # enquanto o timer de inferencia esta ocupado (ver ros2_node.py).
+        self.callback_group = callback_group
         
         self.last_color_frame = None
         self.last_depth_frame = None
@@ -42,27 +46,39 @@ class RosTopicSource(FrameSource):
         self.width = 640
         self.height = 480
         
-        # Inicializar os assinantes (Subscribers)
+        # Inicializar os assinantes (Subscribers).
+        #
+        # ATENCAO — QoS: drivers de camera (realsense2_camera, usb_cam, etc.)
+        # publicam imagem com BEST_EFFORT (qos_profile_sensor_data). Um assinante
+        # RELIABLE — que e o default quando se passa apenas a profundidade "10" —
+        # e INCOMPATIVEL com um publicador BEST_EFFORT: o ROS 2 simplesmente nao
+        # conecta os dois e nenhuma mensagem chega, sem erro nem aviso.
+        # Por isso os topicos de imagem usam qos_profile_sensor_data aqui.
         self.color_sub = self.node.create_subscription(
             Image,
             self.color_topic,
             self.color_callback,
-            10
+            qos_profile_sensor_data,
+            callback_group=self.callback_group
         )
         self.depth_sub = self.node.create_subscription(
             Image,
             self.depth_topic,
             self.depth_callback,
-            10
+            qos_profile_sensor_data,
+            callback_group=self.callback_group
         )
         
-        # Assinar informações intrínsecas da câmera
+        # Assinar informações intrínsecas da câmera.
+        # camera_info e publicado com QoS padrao (RELIABLE/TRANSIENT_LOCAL-ish),
+        # entao aqui a profundidade simples e o correto.
         info_topic = self.color_topic.replace('image_raw', 'camera_info')
         self.info_sub = self.node.create_subscription(
             CameraInfo,
             info_topic,
             self.info_callback,
-            10
+            10,
+            callback_group=self.callback_group
         )
         
         self.node.get_logger().info(f"[ROS TOPIC] Assinaturas criadas nos tópicos: {self.color_topic} e {self.depth_topic}")
@@ -78,12 +94,33 @@ class RosTopicSource(FrameSource):
                 bridge = CvBridge()
                 self.last_color_frame = bridge.imgmsg_to_cv2(msg, "bgr8")
             except Exception:
-                # Fallback manual em caso de erro/ausência do cv_bridge
-                im = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 3))
-                if msg.encoding == "rgb8":
-                    self.last_color_frame = cv2.cvtColor(im, cv2.COLOR_RGB2BGR)
+                # Fallback manual em caso de erro/ausência do cv_bridge.
+                #
+                # np.frombuffer devolve um array SOMENTE LEITURA apoiado no buffer
+                # da mensagem. Entregar isso ao pipeline quebra na primeira escrita
+                # ("assignment destination is read-only") e ainda deixaria o frame
+                # a merce do rclpy reciclar o buffer. Por isso copiamos.
+                enc = (msg.encoding or "").lower()
+                if enc in ("rgb8", "bgr8"):
+                    im = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 3))
+                    if enc == "rgb8":
+                        # cvtColor ja devolve um array novo e gravavel
+                        self.last_color_frame = cv2.cvtColor(im, cv2.COLOR_RGB2BGR)
+                    else:
+                        self.last_color_frame = im.copy()
+                elif enc in ("rgba8", "bgra8"):
+                    im = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width, 4))
+                    conv = cv2.COLOR_RGBA2BGR if enc == "rgba8" else cv2.COLOR_BGRA2BGR
+                    self.last_color_frame = cv2.cvtColor(im, conv)
+                elif enc in ("mono8", "8uc1"):
+                    im = np.frombuffer(msg.data, dtype=np.uint8).reshape((msg.height, msg.width))
+                    self.last_color_frame = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
                 else:
-                    self.last_color_frame = im
+                    self.node.get_logger().warn(
+                        f"[ROS TOPIC] Encoding de cor nao suportado: '{msg.encoding}'. "
+                        f"Instale o cv_bridge para cobertura completa."
+                    )
+                    return
         except Exception as e:
             self.node.get_logger().error(f"[ROS TOPIC] Erro ao converter imagem colorida: {e}")
 
@@ -94,13 +131,21 @@ class RosTopicSource(FrameSource):
                 bridge = CvBridge()
                 self.last_depth_frame = bridge.imgmsg_to_cv2(msg, "16UC1")
             except Exception:
-                # Fallback manual em caso de erro/ausência do cv_bridge
-                if msg.encoding in ["16UC1", "mono16"]:
-                    self.last_depth_frame = np.frombuffer(msg.data, dtype=np.uint16).reshape((msg.height, msg.width))
-                elif msg.encoding == "32FC1":
+                # Fallback manual em caso de erro/ausência do cv_bridge.
+                # Assim como na cor, np.frombuffer e somente leitura: copiar.
+                enc = (msg.encoding or "").lower()
+                if enc in ("16uc1", "mono16"):
+                    self.last_depth_frame = np.frombuffer(
+                        msg.data, dtype=np.uint16).reshape((msg.height, msg.width)).copy()
+                elif enc == "32fc1":
                     # Profundidade em metros (float32): converter para milímetros (uint16)
                     depth_f32 = np.frombuffer(msg.data, dtype=np.float32).reshape((msg.height, msg.width))
                     self.last_depth_frame = (depth_f32 * 1000.0).astype(np.uint16)
+                else:
+                    self.node.get_logger().warn(
+                        f"[ROS TOPIC] Encoding de profundidade nao suportado: '{msg.encoding}'."
+                    )
+                    return
                     
             if self.last_depth_frame is not None:
                 # Gerar o colormap para visualização do radar/dashboard

@@ -201,8 +201,14 @@ def run_hybrid_bridge():
         print("[ERRO] start_test.py não encontrado.")
         return
         
+    # No robo o dashboard e acessorio: fechar a aba do navegador NAO pode
+    # derrubar o servidor, senao a percepcao ROS 2 cai junto. O start_test.py
+    # usa setdefault, entao este valor explicito prevalece sobre o padrao dele.
+    child_env = os.environ.copy()
+    child_env["DROIDIANS_AUTOSHUTDOWN"] = "0"
+
     try:
-        _active_proc = subprocess.Popen([sys.executable, script_path])
+        _active_proc = subprocess.Popen([sys.executable, script_path], env=child_env)
         _active_proc.wait()
     except KeyboardInterrupt:
         print("\n[INFO] Stack Híbrido interrompido pelo usuário.")

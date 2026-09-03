@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, UploadFile, File
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -112,6 +112,19 @@ os.makedirs(templates_dir, exist_ok=True)
 
 
 # --- GERENCIADOR DE CONEXÕES WEBSOCKET ---
+# Desligar o servidor quando o ultimo navegador fecha e uma conveniencia de
+# desenvolvimento (start_test.py liga isso), mas e perigoso no robo: no modo
+# hibrido ROS 2 o mesmo processo publica em /droidians/vision/*, entao fechar a
+# aba derrubaria a percepcao do robo em operacao. Por isso o padrao e NAO
+# desligar; start_test.py opta por ativar via DROIDIANS_AUTOSHUTDOWN=1.
+AUTO_SHUTDOWN = os.environ.get("DROIDIANS_AUTOSHUTDOWN", "0").strip().lower() in ("1", "true", "yes")
+
+try:
+    AUTO_SHUTDOWN_DELAY = float(os.environ.get("DROIDIANS_AUTOSHUTDOWN_DELAY", "3.0"))
+except ValueError:
+    AUTO_SHUTDOWN_DELAY = 3.0
+
+
 class ConnectionManager:
     def __init__(self):
         self.has_connected = False
@@ -126,13 +139,14 @@ class ConnectionManager:
         if websocket in state.websockets:
             state.websockets.remove(websocket)
             print(f"[WS] Cliente desconectado. Restantes: {len(state.websockets)}")
-            if len(state.websockets) == 0 and self.has_connected:
+            if len(state.websockets) == 0 and self.has_connected and AUTO_SHUTDOWN:
                 asyncio.create_task(self.shutdown_if_no_connections())
 
     async def shutdown_if_no_connections(self):
-        await asyncio.sleep(3.0)
+        await asyncio.sleep(AUTO_SHUTDOWN_DELAY)
+        # Reconferir: um refresh do navegador reconecta dentro da janela de espera.
         if len(state.websockets) == 0:
-            print("[SYS] Nenhum cliente conectado por mais de 3 segundos. Encerrando o servidor...")
+            print(f"[SYS] Nenhum cliente conectado por mais de {AUTO_SHUTDOWN_DELAY:.0f}s. Encerrando o servidor...")
             import signal
             os.kill(os.getpid(), signal.SIGINT)
 
@@ -873,45 +887,15 @@ async def lifespan(app):
     # ——— STARTUP ———
     main_loop = asyncio.get_event_loop()
     
-    # Auto-download do favicon se não existir localmente
-    favicon_path = os.path.join(static_dir, "favicon.ico")
-    if not os.path.exists(favicon_path):
-        try:
-            import urllib.request
-            import ssl
-            urls = [
-                "https://www.google.com/s2/favicons?domain=app.roboflow.com&sz=128",
-                "https://www.google.com/s2/favicons?domain=roboflow.com&sz=128",
-                "https://roboflow.com/favicon.ico"
-            ]
-            downloaded = False
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-            
-            for url in urls:
-                try:
-                    print(f"[SYS] Tentando baixar favicon de {url}...")
-                    req = urllib.request.Request(
-                        url, 
-                        headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'}
-                    )
-                    with urllib.request.urlopen(req, context=ctx, timeout=5) as response:
-                        data = response.read()
-                        if len(data) > 100:
-                            with open(favicon_path, "wb") as f:
-                                f.write(data)
-                            print(f"[SYS] Favicon baixado e salvo com sucesso de {url}!")
-                            downloaded = True
-                            break
-                except Exception as e:
-                    print(f"[SYS] Falha ao baixar de {url}: {e}")
-            
-            if not downloaded:
-                print("[SYS] Nao foi possivel baixar o favicon de nenhuma fonte.")
-        except Exception as e:
-            print(f"[SYS] Erro ao inicializar download do favicon: {e}")
-    
+    # O favicon e versionado junto com o repositorio (src/static/favicon.ico).
+    #
+    # Aqui existia um auto-download que, se o arquivo faltasse, buscava o icone
+    # na internet com a verificacao de TLS desligada (check_hostname=False e
+    # CERT_NONE) e gravava o binario recebido na pasta estatica servida ao
+    # navegador. Isso aceitava qualquer certificado — inclusive de um atacante
+    # em posicao de rede — e ainda criava dependencia de internet no startup,
+    # inaceitavel para um robo que opera offline. Bloco removido.
+
     # Inicializa ROS 2 de forma segura (apenas no startup, nunca no escopo do módulo)
     if ROS2_AVAILABLE:
         try:
@@ -980,8 +964,13 @@ async def get_dashboard(request: Request):
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
-    """Retorna o favicon do site."""
-    return FileResponse(os.path.join(static_dir, "favicon.ico"))
+    """Retorna o favicon do site, ou 204 se ele nao estiver presente."""
+    icon_path = os.path.join(static_dir, "favicon.ico")
+    if not os.path.exists(icon_path):
+        # Sem o arquivo, FileResponse levantaria e viraria um 500 no log a cada
+        # aba aberta. O icone e cosmetico: responder 204 e o comportamento certo.
+        return Response(status_code=204)
+    return FileResponse(icon_path)
 
 
 @app.post("/upload_video")

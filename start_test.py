@@ -266,6 +266,12 @@ def start_server() -> None:
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
 
+    # Este e o fluxo de dashboard local: encerrar o servidor quando o navegador
+    # fecha e o comportamento desejado aqui. No robo (start_robot.py) o padrao do
+    # main.py mantem o servidor vivo, para nao derrubar a percepcao ROS 2.
+    # Precisa ser definido ANTES do 'from main import app'.
+    os.environ.setdefault("DROIDIANS_AUTOSHUTDOWN", "1")
+
     # Registra Ctrl+C antes de iniciar o uvicorn
     signal.signal(signal.SIGINT,  shutdown)
     signal.signal(signal.SIGTERM, shutdown)

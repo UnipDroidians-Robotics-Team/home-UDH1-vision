@@ -3,12 +3,14 @@
 
 import rclpy
 from rclpy.node import Node
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import String
 from sensor_msgs.msg import Image
 import json
 import cv2
 import numpy as np
-import time
 
 from vision.realsense_source import RealsenseSource, REALSENSE_AVAILABLE
 from vision.fallback_source import FallbackSource
@@ -31,6 +33,23 @@ class DroidiansVisionNode(Node):
         self.enable_yolo = self.get_parameter('enable_yolo').value
         self.enable_face_rec = self.get_parameter('enable_face_rec').value
         self.loop_rate = self.get_parameter('loop_rate').value
+
+        if not self.loop_rate or self.loop_rate <= 0:
+            self.get_logger().warn(
+                f"loop_rate invalido ({self.loop_rate}); usando 30.0 Hz."
+            )
+            self.loop_rate = 30.0
+
+        # Grupos de callback separados.
+        #
+        # Sem isso, todos os callbacks caem no default_callback_group do no, que e
+        # MutuallyExclusive: com o executor de thread unica, o timer de inferencia
+        # (YOLO, dezenas ou centenas de ms) impede os callbacks de imagem de rodar.
+        # Com input_source:=ros_topic isso e fatal — os frames nunca chegam e o no
+        # publica silenciosamente nada. Timer e sensores em grupos distintos, sob
+        # um MultiThreadedExecutor (ver main()), rodam em paralelo.
+        self.sensor_cb_group = ReentrantCallbackGroup()
+        self.timer_cb_group = MutuallyExclusiveCallbackGroup()
         
         self.get_logger().info(f"Iniciando nó com fonte={self.source_type}, threshold={self.yolo_threshold}, yolo={self.enable_yolo}, face={self.enable_face_rec}")
         
@@ -58,13 +77,18 @@ class DroidiansVisionNode(Node):
         self.init_source()
         
         # Criar publicadores
+        # Deteccoes: payload pequeno, vale a pena ser RELIABLE (nao perder evento).
         self.detections_pub = self.create_publisher(String, '/droidians/vision/detections', 10)
-        self.image_pub = self.create_publisher(Image, '/droidians/vision/image_raw', 10)
-        self.depth_pub = self.create_publisher(Image, '/droidians/vision/depth_raw', 10)
+        # Imagens: stream continuo e pesado. RELIABLE forcaria buffers de
+        # retransmissao por frame e travaria o no se um assinante nao acompanhasse.
+        # BEST_EFFORT (sensor data) e a convencao do ROS 2 para imagem, e tambem
+        # o que torna o topico legivel por rviz2 e pelos demais nos do robo.
+        self.image_pub = self.create_publisher(Image, '/droidians/vision/image_raw', qos_profile_sensor_data)
+        self.depth_pub = self.create_publisher(Image, '/droidians/vision/depth_raw', qos_profile_sensor_data)
         
         # Criar loop de execução periódico
         timer_period = 1.0 / self.loop_rate
-        self.timer = self.create_timer(timer_period, self.process_frame)
+        self.timer = self.create_timer(timer_period, self.process_frame, callback_group=self.timer_cb_group)
         self.get_logger().info(f"Nó de visão ativo a {self.loop_rate} Hz.")
         
     def init_source(self):
@@ -72,7 +96,7 @@ class DroidiansVisionNode(Node):
         if source_type == "ros_topic":
             try:
                 from vision.ros_topic_source import RosTopicSource
-                self.active_source = RosTopicSource(self)
+                self.active_source = RosTopicSource(self, callback_group=self.sensor_cb_group)
                 self.is_realsense_active = True
                 self.get_logger().info("[VISION] Fonte ROS Topics (Subscribers) iniciada com sucesso.")
             except Exception as e:
@@ -147,6 +171,13 @@ class DroidiansVisionNode(Node):
             
     def convert_cv_to_img_msg(self, cv_image, stamp, frame_id):
         """Conversão nativa de frame OpenCV BGR para sensor_msgs.msg.Image sem cv_bridge"""
+        # Normaliza para BGR de 3 canais: um frame mono publicado como "bgr8"
+        # produz step/data inconsistentes e corrompe a imagem no assinante.
+        if cv_image.ndim == 2:
+            cv_image = cv2.cvtColor(cv_image, cv2.COLOR_GRAY2BGR)
+        elif cv_image.shape[2] == 4:
+            cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGRA2BGR)
+
         msg = Image()
         msg.header.stamp = stamp
         msg.header.frame_id = frame_id
@@ -155,7 +186,7 @@ class DroidiansVisionNode(Node):
         msg.encoding = "bgr8"
         msg.is_bigendian = 0
         msg.step = cv_image.shape[1] * 3
-        msg.data = cv_image.tobytes()
+        msg.data = np.ascontiguousarray(cv_image).tobytes()
         return msg
 
     def destroy_node(self):
@@ -165,14 +196,33 @@ class DroidiansVisionNode(Node):
 
 def main(args=None):
     rclpy.init(args=args)
-    node = DroidiansVisionNode()
+
+    # node/executor comecam como None: se o construtor levantar, o finally antigo
+    # explodia com NameError e escondia a excecao real que derrubou o no.
+    node = None
+    executor = None
     try:
-        rclpy.spin(node)
+        node = DroidiansVisionNode()
+
+        # MultiThreadedExecutor: junto com os callback groups do no, permite que
+        # os callbacks de imagem continuem recebendo frames enquanto o timer esta
+        # ocupado com a inferencia. Com o executor de thread unica os assinantes
+        # ficariam sem CPU e o modo ros_topic nao funcionaria.
+        executor = MultiThreadedExecutor(num_threads=4)
+        executor.add_node(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
+    except Exception as e:
+        print(f"[VISION] Falha fatal no no de visao: {type(e).__name__}: {e}")
+        raise
     finally:
-        node.destroy_node()
-        rclpy.shutdown()
+        if executor is not None:
+            executor.shutdown()
+        if node is not None:
+            node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == '__main__':
     main()

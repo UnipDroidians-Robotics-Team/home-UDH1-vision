@@ -624,17 +624,28 @@ class RoboflowEngine(PerceptionEngine):
         if not self.api_key:
             self.api_key = os.environ.get("ROBOFLOW_API_KEY", "")
         if not self.workspace_name:
-            self.workspace_name = os.environ.get("ROBOFLOW_WORKSPACE", "maycons-workspace-tccno")
+            self.workspace_name = os.environ.get("ROBOFLOW_WORKSPACE", "")
         if not self.workflow_id:
-            self.workflow_id = os.environ.get("ROBOFLOW_WORKFLOW", "trakinas")
+            self.workflow_id = os.environ.get("ROBOFLOW_WORKFLOW", "")
         if not self.api_url:
             self.api_url = os.environ.get("ROBOFLOW_API_URL", "https://detect.roboflow.com")
 
         print(f"[Roboflow] Configs: Workspace='{self.workspace_name}', Workflow='{self.workflow_id}', URL='{self.api_url}', Key={'Configurada' if self.api_key else 'AUSENTE'}")
 
     def init_client(self) -> None:
-        if not self.api_key:
-            print("[Roboflow] AVISO: ROBOFLOW_API_KEY não foi fornecida. Configure em um arquivo '.env'.")
+        # Sem credenciais nao ha fallback silencioso: o engine fica inativo e
+        # diz exatamente o que falta, em vez de falhar depois com erro de HTTP.
+        faltando = [nome for nome, valor in (
+            ("ROBOFLOW_API_KEY", self.api_key),
+            ("ROBOFLOW_WORKSPACE", self.workspace_name),
+            ("ROBOFLOW_WORKFLOW", self.workflow_id),
+        ) if not valor]
+        if faltando:
+            print(
+                "[Roboflow] AVISO: engine desativado. Variaveis ausentes: "
+                + ", ".join(faltando)
+                + ". Configure-as no arquivo '.env' (veja .env.example)."
+            )
             self.client = None
             return
             
