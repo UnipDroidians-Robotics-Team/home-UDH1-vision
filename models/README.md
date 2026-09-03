@@ -2,6 +2,16 @@
 
 Esta pasta é o local centralizado para armazenar os arquivos de pesos (.pt) dos seus modelos treinados do YOLOv8. 
 
+## O que fica versionado nesta pasta
+
+| Arquivo | No git? | Por que |
+| :--- | :--- | :--- |
+| `best.pt` | **Sim** | Treinado pela equipe no dataset proprio. Nao tem download: se perder, so retreinando. |
+| `yolov8n.pt`, `yolov8s.pt`, `yolov8m.pt` | Nao | Pesos oficiais e publicos da Ultralytics (78 MB). Sao baixados automaticamente na primeira execucao, direto para esta pasta. |
+
+Nao commite os pesos base de volta — o `.gitignore` ja os bloqueia. Se a pasta parecer
+vazia depois de um clone, e o esperado: rode o sistema uma vez e os pesos aparecem.
+
 ## Como o Sistema Carrega os Modelos
 
 1. **Priorização Automática**: O motor de visão (`YoloEngine`) procura por arquivos chamados `best.pt` nesta pasta por padrão.

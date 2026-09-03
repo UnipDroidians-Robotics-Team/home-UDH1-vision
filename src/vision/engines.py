@@ -196,6 +196,133 @@ class DistanceEstimator:
         return round(max(0.25, min(est_dist, 8.0)), 2)
 
 
+
+def _draw_detections_overlay(
+    color_frame: np.ndarray,
+    results: List[Dict[str, Any]],
+    track_history: Dict[Any, Any],
+    show_trajectory: bool = True,
+) -> np.ndarray:
+    """
+    Desenha caixas, rastro de trajetoria e o texto
+    "Objeto #ID | Cor | Coordenadas XYZ" no frame.
+
+    Implementacao unica compartilhada por YoloEngine e RoboflowEngine: as duas
+    tinham copias byte-a-byte equivalentes deste metodo (~110 linhas cada), o que
+    fazia qualquer ajuste visual precisar ser feito em dois lugares.
+
+    ATENCAO: desenha DENTRO de color_frame (in-place), sem copiar - a copia de
+    ~2.7 MB por frame custaria caro no orcamento de 33 ms a 30 FPS. Logo o frame
+    precisa ser gravavel: um array vindo de np.frombuffer(msg.data) e read-only e
+    faz o cv2 levantar erro, entao a fonte precisa dar .copy() antes (ver
+    ros_topic_source.py).
+    """
+    annotated_frame = color_frame
+
+    
+    # 1. Desenhar trajetórias (fundo do overlay) se show_trajectory estiver ativado
+    if show_trajectory and len(track_history) > 0:
+        mask = np.zeros_like(annotated_frame)
+        
+        color_map = {
+            "Vermelho": (0, 0, 255),
+            "Laranja": (0, 165, 255),
+            "Amarelo": (0, 255, 255),
+            "Verde": (0, 255, 0),
+            "Azul": (255, 229, 0), # BGR ciano/azul
+            "Roxo": (255, 0, 128),
+            "Preto": (80, 80, 80),
+            "Branco": (255, 255, 255),
+            "Cinza": (128, 128, 128)
+        }
+        
+        for det in results:
+            track_id = det.get("track_id")
+            if track_id is not None and track_id in track_history:
+                pts = track_history[track_id]
+                if len(pts) > 1:
+                    det_color = color_map.get(det["color"], (0, 255, 255))
+                    for i in range(1, len(pts)):
+                        p1 = pts[i - 1]
+                        p2 = pts[i]
+                        alpha = float(i) / len(pts)
+                        thickness = int(1 + 2 * alpha)
+                        
+                        cv2.line(mask, p1, p2, det_color, thickness, cv2.LINE_AA)
+                        if i == len(pts) - 1 or i % 5 == 0:
+                            cv2.circle(mask, p2, 2, det_color, -1, cv2.LINE_AA)
+        
+        mask_gray = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
+        active_pixels = mask_gray > 0
+        if np.any(active_pixels):
+            annotated_frame[active_pixels] = cv2.addWeighted(
+                mask, 0.7, annotated_frame, 0.3, 0
+            )[active_pixels]
+    
+    # 2. Desenhar caixas delimitadoras e rótulos
+    for det in results:
+        x1, y1, x2, y2 = det["box"]
+        cls_name = det["class"]
+        color_name = det["color"]
+        x_sp = det["x_spatial"]
+        y_sp = det["y_spatial"]
+        z_sp = det["z_spatial"]
+        track_id = det.get("track_id")
+        
+        # Formatar o texto exibindo o nome do objeto, opcionalmente ID de rastreamento, cor e as coordenadas espaciais
+        if track_id is not None:
+            label = f"{cls_name.upper()} #{track_id} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+        else:
+            label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
+        
+        # Escolher cor do overlay (Verde Neon)
+        overlay_color = (0, 255, 0)
+        
+        # Encolher o retângulo 8% em cada lado (mais justo ao objeto detectado)
+        shrink = 0.08
+        dx = int((x2 - x1) * shrink)
+        dy = int((y2 - y1) * shrink)
+        x1 = x1 + dx
+        y1 = y1 + dy
+        x2 = x2 - dx
+        y2 = y2 - dy
+
+        # Caixa delimitadora
+        cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), overlay_color, 2)
+        
+        # Retângulo de fundo para o texto
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        font_scale = 0.45
+        thickness = 1
+        (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
+        
+        text_y1 = max(y1 - 25, 0)
+        cv2.rectangle(
+            annotated_frame, 
+            (x1, text_y1), 
+            (x1 + text_w + 10, text_y1 + text_h + 10), 
+            overlay_color, 
+            -1
+        )
+        
+        # Escrever o texto em preto sobre o retângulo verde neon
+        cv2.putText(
+            annotated_frame,
+            label,
+            (x1 + 5, text_y1 + text_h + 5),
+            font,
+            font_scale,
+            (0, 0, 0),
+            thickness,
+            cv2.LINE_AA
+        )
+        
+        # Desenhar um pequeno ponto no centro do objeto
+        cx, cy = det["center"]
+        cv2.circle(annotated_frame, (cx, cy), 4, (0, 0, 255), -1)
+        
+    return annotated_frame
+
 class YoloEngine(PerceptionEngine):
     """
     Motor de processamento principal que combina YOLOv8, ColorAnalyzer e DistanceEstimator.
@@ -236,16 +363,12 @@ class YoloEngine(PerceptionEngine):
     def init_model(self) -> None:
         """Carrega o modelo YOLOv8."""
         with self.lock:
-            # Se o modelo não existir localmente no CWD, tenta procurar em outros locais
+            # Os pesos base oficiais (yolov8n/s/m.pt) NAO ficam versionados: o
+            # Ultralytics baixa direto para o caminho pedido na primeira execucao.
+            # Ja o 'models/best.pt' e treinado pela equipe e nao tem download.
             if not os.path.exists(self.model_path):
-                # Tentar verificar a pasta raiz do outro projeto de robótica
-                ref_path = "C:/Users/mayco/Documents/GitHub/UNIP_Droidians_Robotics/yolov8n.pt"
-                if os.path.exists(ref_path) and self.model_path == "yolov8n.pt":
-                    self.model_path = ref_path
-                    print(f"[YOLO] Usando pesos YOLOv8 existentes em: {ref_path}")
-                else:
-                    print(f"[YOLO] Pesos não encontrados em '{self.model_path}'. O Ultralytics irá baixá-los automaticamente.")
-                    
+                print(f"[YOLO] Pesos não encontrados em '{self.model_path}'. O Ultralytics irá baixá-los automaticamente.")
+
             self.model = YOLO(self.model_path)
             try:
                 import torch
@@ -464,115 +587,10 @@ class YoloEngine(PerceptionEngine):
         return detections
 
     def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]], show_trajectory: bool = True) -> np.ndarray:
-        """
-        Desenha as caixas delimitadoras, o rastro de trajetória e o texto contendo "Objeto #ID | Cor | Coordenadas XYZ" no frame.
-        """
-        annotated_frame = color_frame
-
-        
-        # 1. Desenhar trajetórias (fundo do overlay) se show_trajectory estiver ativado
-        if show_trajectory and len(self.track_history) > 0:
-            mask = np.zeros_like(annotated_frame)
-            
-            color_map = {
-                "Vermelho": (0, 0, 255),
-                "Laranja": (0, 165, 255),
-                "Amarelo": (0, 255, 255),
-                "Verde": (0, 255, 0),
-                "Azul": (255, 229, 0), # BGR ciano/azul
-                "Roxo": (255, 0, 128),
-                "Preto": (80, 80, 80),
-                "Branco": (255, 255, 255),
-                "Cinza": (128, 128, 128)
-            }
-            
-            for det in results:
-                track_id = det.get("track_id")
-                if track_id is not None and track_id in self.track_history:
-                    pts = self.track_history[track_id]
-                    if len(pts) > 1:
-                        det_color = color_map.get(det["color"], (0, 255, 255))
-                        for i in range(1, len(pts)):
-                            p1 = pts[i - 1]
-                            p2 = pts[i]
-                            alpha = float(i) / len(pts)
-                            thickness = int(1 + 2 * alpha)
-                            
-                            cv2.line(mask, p1, p2, det_color, thickness, cv2.LINE_AA)
-                            if i == len(pts) - 1 or i % 5 == 0:
-                                cv2.circle(mask, p2, 2, det_color, -1, cv2.LINE_AA)
-            
-            mask_gray = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
-            active_pixels = mask_gray > 0
-            if np.any(active_pixels):
-                annotated_frame[active_pixels] = cv2.addWeighted(
-                    mask, 0.7, annotated_frame, 0.3, 0
-                )[active_pixels]
-        
-        # 2. Desenhar caixas delimitadoras e rótulos
-        for det in results:
-            x1, y1, x2, y2 = det["box"]
-            cls_name = det["class"]
-            conf = det["confidence"]
-            color_name = det["color"]
-            x_sp = det["x_spatial"]
-            y_sp = det["y_spatial"]
-            z_sp = det["z_spatial"]
-            track_id = det.get("track_id")
-            
-            # Formatar o texto exibindo o nome do objeto, opcionalmente ID de rastreamento, cor e as coordenadas espaciais
-            if track_id is not None:
-                label = f"{cls_name.upper()} #{track_id} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
-            else:
-                label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
-            
-            # Escolher cor do overlay (Verde Neon)
-            overlay_color = (0, 255, 0)
-            
-            # Encolher o retângulo 8% em cada lado (mais justo ao objeto detectado)
-            shrink = 0.08
-            dx = int((x2 - x1) * shrink)
-            dy = int((y2 - y1) * shrink)
-            x1 = x1 + dx
-            y1 = y1 + dy
-            x2 = x2 - dx
-            y2 = y2 - dy
-
-            # Caixa delimitadora
-            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), overlay_color, 2)
-            
-            # Retângulo de fundo para o texto
-            font = cv2.FONT_HERSHEY_SIMPLEX
-            font_scale = 0.45
-            thickness = 1
-            (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
-            
-            text_y1 = max(y1 - 25, 0)
-            cv2.rectangle(
-                annotated_frame, 
-                (x1, text_y1), 
-                (x1 + text_w + 10, text_y1 + text_h + 10), 
-                overlay_color, 
-                -1
-            )
-            
-            # Escrever o texto em preto sobre o retângulo verde neon
-            cv2.putText(
-                annotated_frame,
-                label,
-                (x1 + 5, text_y1 + text_h + 5),
-                font,
-                font_scale,
-                (0, 0, 0),
-                thickness,
-                cv2.LINE_AA
-            )
-            
-            # Desenhar um pequeno ponto no centro do objeto
-            cx, cy = det["center"]
-            cv2.circle(annotated_frame, (cx, cy), 4, (0, 0, 255), -1)
-            
-        return annotated_frame
+        """Desenha o overlay de deteccoes. Ver _draw_detections_overlay."""
+        return _draw_detections_overlay(
+            color_frame, results, self.track_history, show_trajectory
+        )
 
 
 class RoboflowEngine(PerceptionEngine):
@@ -836,95 +854,8 @@ class RoboflowEngine(PerceptionEngine):
         return None
 
     def draw_overlay(self, color_frame: np.ndarray, results: List[Dict[str, Any]], show_trajectory: bool = True) -> np.ndarray:
-        """Desenha bounding boxes e informações no frame (idêntico ao YoloEngine)."""
-        annotated_frame = color_frame
-        
-        if show_trajectory and len(self.track_history) > 0:
-            mask = np.zeros_like(annotated_frame)
-            color_map = {
-                "Vermelho": (0, 0, 255),
-                "Laranja": (0, 165, 255),
-                "Amarelo": (0, 255, 255),
-                "Verde": (0, 255, 0),
-                "Azul": (255, 229, 0),
-                "Roxo": (255, 0, 128),
-                "Preto": (80, 80, 80),
-                "Branco": (255, 255, 255),
-                "Cinza": (128, 128, 128)
-            }
-            
-            for det in results:
-                track_id = det.get("track_id")
-                if track_id is not None and track_id in self.track_history:
-                    pts = self.track_history[track_id]
-                    if len(pts) > 1:
-                        det_color = color_map.get(det["color"], (0, 255, 255))
-                        for i in range(1, len(pts)):
-                            p1 = pts[i - 1]
-                            p2 = pts[i]
-                            alpha = float(i) / len(pts)
-                            thickness = int(1 + 2 * alpha)
-                            cv2.line(mask, p1, p2, det_color, thickness, cv2.LINE_AA)
-                            if i == len(pts) - 1 or i % 5 == 0:
-                                cv2.circle(mask, p2, 2, det_color, -1, cv2.LINE_AA)
-            
-            mask_gray = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
-            active_pixels = mask_gray > 0
-            if np.any(active_pixels):
-                annotated_frame[active_pixels] = cv2.addWeighted(
-                    mask, 0.7, annotated_frame, 0.3, 0
-                )[active_pixels]
-                
-        for det in results:
-            x1, y1, x2, y2 = det["box"]
-            cls_name = det["class"]
-            conf = det["confidence"]
-            color_name = det["color"]
-            x_sp = det["x_spatial"]
-            y_sp = det["y_spatial"]
-            z_sp = det["z_spatial"]
-            track_id = det.get("track_id")
-            
-            if track_id is not None:
-                label = f"{cls_name.upper()} #{track_id} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
-            else:
-                label = f"{cls_name.upper()} | {color_name} | XYZ:[{x_sp:.2f}, {y_sp:.2f}, {z_sp:.2f}]m"
-                
-            overlay_color = (0, 255, 0)
-            shrink = 0.08
-            dx = int((x2 - x1) * shrink)
-            dy = int((y2 - y1) * shrink)
-            x1 = x1 + dx
-            y1 = y1 + dy
-            x2 = x2 - dx
-            y2 = y2 - dy
-            
-            cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), overlay_color, 2)
-            
-            font = cv2.FONT_HERSHEY_SIMPLEX
-            font_scale = 0.45
-            thickness = 1
-            (text_w, text_h), baseline = cv2.getTextSize(label, font, font_scale, thickness)
-            text_y1 = max(y1 - 25, 0)
-            cv2.rectangle(
-                annotated_frame,
-                (x1, text_y1),
-                (x1 + text_w + 10, text_y1 + text_h + 10),
-                overlay_color,
-                -1
-            )
-            cv2.putText(
-                annotated_frame,
-                label,
-                (x1 + 5, text_y1 + text_h + 5),
-                font,
-                font_scale,
-                (0, 0, 0),
-                thickness,
-                cv2.LINE_AA
-            )
-            cx, cy = det["center"]
-            cv2.circle(annotated_frame, (cx, cy), 4, (0, 0, 255), -1)
-            
-        return annotated_frame
+        """Desenha o overlay de deteccoes. Ver _draw_detections_overlay."""
+        return _draw_detections_overlay(
+            color_frame, results, self.track_history, show_trajectory
+        )
 

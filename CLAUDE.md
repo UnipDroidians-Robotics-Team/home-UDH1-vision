@@ -34,12 +34,27 @@ do git (commit `4e1de79`).
 - Tirar do arquivo nao revoga a chave. Revogar no provedor vem primeiro.
 - Rode o agent `secrets-audit` antes de commitar em `scripts/`, `src/` ou docs.
 
-### 3. Rode `python src/main.py` so em Linux
+### 3. Linux e o ambiente homologado; Windows so para o dashboard
 
-`src/main.py` tem um `check_linux()` que aborta em outros sistemas. Em Windows o
-`scripts/smoke_test_app.py` sai cedo sem testar nada — **quem valida de verdade e o CI**
-(`.github/workflows/ci.yml`, Ubuntu, Python 3.10 e 3.11). Nao conclua que o app importa
-so porque o smoke test "passou" localmente no Windows.
+`check_linux()` (em `src/vision/os_check.py`) aborta fora do Linux. Isso e **politica de
+homologacao da equipe** (commit `2f968a2`, Ubuntu 22.04 LTS), nao limitacao tecnica: no
+Windows o FastAPI, o OpenCV, o Ultralytics e ate o `pyrealsense2` funcionam. O que
+realmente nao existe fora do Linux e o `rclpy`.
+
+Para desenvolver o dashboard localmente sem ROS 2:
+
+```powershell
+$env:DROIDIANS_ALLOW_NON_LINUX="1"; python start_test.py   # PowerShell
+```
+
+Isso imprime um aviso e segue; o codigo ja degrada para "modo Standalone puro" quando o
+`rclpy` falta. **Nao vale como validacao** — o modo hibrido e qualquer coisa de topico ROS 2
+continuam exigindo Linux.
+
+Cuidado com o smoke test: em Windows **sem** a variavel, o `scripts/smoke_test_app.py` sai
+cedo sem testar nada. Quem valida de verdade e o CI (`.github/workflows/ci.yml`, Ubuntu,
+Python 3.10 e 3.11). Nao conclua que o app importa so porque o smoke test "passou" no
+Windows.
 
 ## Armadilhas ja encontradas neste codigo
 
@@ -97,11 +112,13 @@ python scripts/smoke_test_app.py   # so tem valor em Linux
 
 ## Divida tecnica conhecida (nao mexer sem combinar com a equipe)
 
-- ~81 MB de `models/yolov8*.pt` rastreados no git. `git rm --cached` obriga todo mundo a
-  re-clonar — precisa ser combinado antes.
-- Reescrever o historico para remover a chave vazada (`git filter-repo`) tem o mesmo custo.
-- `draw_overlay` esta duplicado (~120 linhas) entre `YoloEngine` e `RoboflowEngine` em
-  `src/vision/engines.py`.
-- `skills-lock.json` esta commitado com ~90 skills globais sem relacao com o projeto.
-- O `skills-lock.json` registra um skill local `roboflow` (`roboflow/SKILL.md`, desde
-  o commit `fe673c7`) cujo conteudo nao existe no repo nem no disco — entrada orfa.
+- Os pesos base `yolov8n/s/m.pt` **nao sao mais versionados** (eram 78 MB). O Ultralytics
+  os baixa direto para `models/` na primeira execucao — verificado. Ja o `models/best.pt`
+  (6 MB) e treinado pela equipe, nao tem download, e continua versionado de proposito.
+  O historico do git ainda carrega os 78 MB; limpar isso exigiria reescrever historico.
+- A chave vazada continua no historico (commit `4e1de79`). Decisao tomada: **nao** reescrever
+  historico por ora — reescrever nao revoga a chave, e uma chave revogada no historico e
+  inofensiva. O que resolve e a revogacao no Roboflow. Se um dia for limpar, `git filter-repo`
+  + force-push nos dois remotes obriga a equipe inteira a re-clonar: combine antes.
+- `models/best.pt` e o unico artefato binario versionado. Se ele crescer muito, o caminho e
+  Git LFS ou um release do GitHub, nao mais peso no historico.
