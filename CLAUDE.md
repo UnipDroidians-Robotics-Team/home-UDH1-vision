@@ -47,9 +47,16 @@ Para desenvolver o dashboard localmente sem ROS 2:
 $env:DROIDIANS_ALLOW_NON_LINUX="1"; python start_test.py   # PowerShell
 ```
 
-Isso imprime um aviso e segue; o codigo ja degrada para "modo Standalone puro" quando o
+Isso imprime um aviso e segue; o codigo degrada para "modo Standalone puro" quando o
 `rclpy` falta. **Nao vale como validacao** — o modo hibrido e qualquer coisa de topico ROS 2
 continuam exigindo Linux.
+
+O que era preciso destravar para isso funcionar (ja corrigido):
+`facenet-pytorch` era tratado como dependencia essencial e reprovava o ambiente inteiro,
+mesmo sendo feature opcional (`enable_face_rec`); `kill_port()` usava `fuser`/`lsof` e
+`signal.SIGKILL`, que **nao existem no Windows** (`SIGKILL` levanta `AttributeError`); e o
+`load_facenet()` so memorizava sucesso, entao refazia o import a cada frame quando o pacote
+faltava. Dependencia obrigatoria de verdade: `pip install python-multipart`.
 
 Cuidado com o smoke test: em Windows **sem** a variavel, o `scripts/smoke_test_app.py` sai
 cedo sem testar nada. Quem valida de verdade e o CI (`.github/workflows/ci.yml`, Ubuntu,

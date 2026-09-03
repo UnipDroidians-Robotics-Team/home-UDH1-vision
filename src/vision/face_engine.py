@@ -13,15 +13,20 @@ from .engines import DistanceEstimator
 
 # Lazy import support for torch and facenet-pytorch to avoid loading if not used
 facenet_loaded = False
+# Falha e definitiva: sem isso, load_facenet() refazia o import a CADA frame quando o
+# facenet-pytorch nao esta instalado - lento (revarre o sys.path) e inundava o log.
+facenet_indisponivel = False
 MTCNN_model: Any = None
 Resnet_model: Any = None
 torch_module: Any = None
 device: Any = None
 
 def load_facenet():
-    global facenet_loaded, MTCNN_model, Resnet_model, torch_module, device
+    global facenet_loaded, facenet_indisponivel, MTCNN_model, Resnet_model, torch_module, device
     if facenet_loaded:
         return True
+    if facenet_indisponivel:
+        return False
     try:
         import torch
         from facenet_pytorch import MTCNN, InceptionResnetV1
@@ -44,7 +49,9 @@ def load_facenet():
         print("[FACE RECOGNITION] Modelos MTCNN e InceptionResnetV1 carregados com sucesso.")
         return True
     except Exception as e:
+        facenet_indisponivel = True
         print(f"[FACE RECOGNITION] Erro ao carregar dependências do facenet-pytorch: {e}")
+        print("[FACE RECOGNITION] Reconhecimento facial desativado nesta execução.")
         return False
 
 

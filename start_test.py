@@ -93,11 +93,48 @@ def close_browser() -> None:
     _browser_proc = None
 
 
+
+def _matar_porta_windows(port: int) -> bool:
+    """
+    Equivalente Windows do fuser/lsof: netstat lista quem esta LISTENING na porta e
+    taskkill encerra o PID. Existe porque signal.SIGKILL NAO existe no Windows -
+    usa-lo la levanta AttributeError antes mesmo de tentar matar o processo.
+    """
+    try:
+        saida = subprocess.run(["netstat", "-ano"], capture_output=True, text=True).stdout
+    except Exception:
+        return False
+
+    pids = set()
+    for linha in saida.splitlines():
+        p = linha.split()
+        # TCP  0.0.0.0:8000  0.0.0.0:0  LISTENING  1234
+        if (len(p) >= 5 and p[0].upper().startswith("TCP")
+                and p[1].endswith(f":{port}") and p[3].upper() == "LISTENING"
+                and p[4].isdigit() and p[4] != "0"):
+            pids.add(p[4])
+
+    matou = False
+    for pid in pids:
+        try:
+            r = subprocess.run(["taskkill", "/F", "/PID", pid], capture_output=True)
+            matou = matou or r.returncode == 0
+        except Exception:
+            pass
+    return matou
+
 def kill_port(port: int) -> bool:
     """
-    Mata o processo que esta usando a porta (exclusivo para Linux).
+    Mata o processo que esta usando a porta (fuser/lsof no Linux, netstat/taskkill no Windows).
     Retorna True se conseguiu matar.
     """
+    # SIGKILL/fuser/lsof nao existem no Windows: desvia antes de tocar neles.
+    if sys.platform == "win32":
+        if _matar_porta_windows(port):
+            print(f"[SYS] Porta {port} liberada via taskkill.")
+            return True
+        return False
+
     try:
         # Tenta fuser
         subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)

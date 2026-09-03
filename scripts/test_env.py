@@ -95,14 +95,31 @@ def verify_environment():
         print(f"[FALHA] FastAPI ou Uvicorn não instalados: {e}")
         all_ok = False
 
+    # 6b. Dependencias que o FastAPI exige na DEFINICAO das rotas: se faltarem, o
+    # app inteiro falha ao importar, nao so o endpoint. Por isso sao essenciais.
+    for _mod, _pkg, _porque in (
+        ("multipart", "python-multipart", "endpoint /upload_video (UploadFile/File)"),
+        ("jinja2", "jinja2", "Jinja2Templates do dashboard"),
+    ):
+        try:
+            __import__(_mod)
+            print(f"[OK] {_pkg} instalado.")
+        except ImportError:
+            print(f"[FALHA] {_pkg} não instalado — exigido por: {_porque}.")
+            print(f"        -> Instale com: pip install {_pkg}")
+            all_ok = False
+
     # 7. Verificar Reconhecimento Facial (facenet-pytorch e pillow)
+    # OPCIONAL, igual ao pyrealsense2 acima: o reconhecimento facial e ligado por
+    # parametro (enable_face_rec) e o resto do sistema roda sem ele. Reprovar o
+    # ambiente inteiro por causa dele impedia ate o dashboard de subir.
     try:
         import PIL
         import facenet_pytorch
         print("[OK] Reconhecimento Facial (facenet-pytorch, pillow) instalado.")
     except ImportError as e:
-        print(f"[FALHA] Dependências de Reconhecimento Facial não instaladas: {e}")
-        all_ok = False
+        print(f"[AVISO] Reconhecimento Facial indisponível: {e}")
+        print("        -> O sistema roda normalmente; apenas enable_face_rec ficará inativo.")
 
     print("==================================================")
     if all_ok:
