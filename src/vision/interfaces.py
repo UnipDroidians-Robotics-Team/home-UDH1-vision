@@ -56,6 +56,17 @@ class FrameSource(ABC):
         """
         pass
 
+    def get_depth_scale(self) -> float:
+        """
+        Fator que converte o valor bruto de profundidade em METROS.
+
+        NAO e abstrato de proposito: o padrao 0.001 (milimetros) vale para a
+        maioria das fontes. A RealSense sobrescreve com o valor real do sensor,
+        que varia por modelo e por modo - assumir 0.001 nela daria nuvem com
+        escala errada, e um erro de escala em obstaculo e perigoso.
+        """
+        return 0.001
+
     @abstractmethod
     def release(self) -> None:
         """

@@ -93,6 +93,50 @@ filho, senao **fechar a aba do navegador derruba a percepcao ROS 2 do robo**.
 dele derruba o app inteiro no boot, nao so o upload. `jinja2` idem, via
 `Jinja2Templates`. Por isso o CI importa o app.
 
+## Integracao com o udh1_navigation
+
+O repo de navegacao (`UnipDroidians-Robotics-Team/home-UDH1-navigation`) e um pacote
+Nav2 com AMCL, arvore `map -> odom -> base_footprint`, e a cadeia de seguranca
+`teleop -> /cmd_vel -> safe_stop -> /cmd_vel_safe -> base_driver`.
+
+**O que a visao publica** (tudo com `header.stamp` e `header.frame_id`):
+
+| Topico | Tipo | Para que serve |
+| :--- | :--- | :--- |
+| `/droidians/vision/points` | `PointCloud2` | Segunda `observation_source` do costmap |
+| `/droidians/vision/depth` | `Image` 16UC1 (mm) | Profundidade metrica de verdade |
+| `/droidians/vision/depth_colormap` | `Image` BGR | So visualizacao |
+| `/droidians/vision/camera_info` | `CameraInfo` | Intrinsecos para reprojecao |
+| `/droidians/vision/detections` | `std_msgs/String` (JSON) | Dashboard (nao tem header) |
+| `/droidians/vision/image_raw` | `Image` BGR | Imagem anotada |
+
+`depth_raw` foi renomeado: publicava o **colormap** apesar do nome, o que e inutil para
+navegacao. Agora `depth` e metrico e `depth_colormap` e a visualizacao.
+
+**O bloqueio que nao e de codigo:** nada no robo publica o frame da camera. O
+`udh1_navigation` so publica `odom -> base_footprint`. Sem uma TF estatica ligando
+`base_footprint -> camera_link`, o costmap recebe a nuvem, o tf2 falha e ela e
+descartada **em silencio**. O `launch/vision_navigation.launch.py` ja monta essa TF, mas
+os valores sao **placeholders**: precisam ser medidos no robo. Erro de 5 cm ali = obstaculo
+5 cm fora do lugar.
+
+Do lado da navegacao falta adicionar a fonte no `nav2_params.yaml`:
+```yaml
+observation_sources: scan pointcloud
+pointcloud:
+  topic: /droidians/vision/points
+  data_type: PointCloud2
+  marking: true
+  clearing: true
+```
+
+`pointcloud_stride` medido: 4 -> 21.7k pontos, 0.3 ms/frame, 254 KB/msg. Com 1 seriam
+346k pontos e 4 MB por mensagem, saturando a rede a 30 Hz sem ganho num costmap de 5 cm.
+
+A matematica da reprojecao fica em `src/vision/pointcloud.py`, em numpy puro **sem ROS**,
+justamente para o CI poder testa-la (`scripts/test_pointcloud.py`). E a unica parte do
+caminho de integracao que o CI consegue proteger.
+
 ## Treinamento
 
 Dois caminhos, ambos pelo menu `python start_train.py`:

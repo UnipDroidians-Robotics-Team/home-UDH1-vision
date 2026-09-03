@@ -89,6 +89,10 @@ class RealsenseSource(FrameSource):
         """Retorna os parâmetros intrínsecos (fx, fy, cx, cy) obtidos do hardware."""
         return self.fx, self.fy, self.ppx, self.ppy
             
+    def get_depth_scale(self) -> float:
+        """Escala real informada pelo sensor (D457 tipicamente 0.001, mas nao garantido)."""
+        return self.depth_scale if self.depth_scale else 0.001
+
     def read_frames(self) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray]]:
         """Lê os quadros alinhados da câmera."""
         if self.pipeline is None:

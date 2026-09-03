@@ -7,7 +7,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import String
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, PointCloud2, CameraInfo
 import json
 import cv2
 import numpy as np
@@ -26,6 +26,20 @@ class DroidiansVisionNode(Node):
         self.declare_parameter('enable_yolo', True)
         self.declare_parameter('enable_face_rec', False)
         self.declare_parameter('loop_rate', 30.0)
+
+        # --- Nuvem de pontos (integracao com o costmap do udh1_navigation) ---
+        self.declare_parameter('publish_pointcloud', True)
+        # stride=4 medido: 21.7k pontos, 0.3 ms/frame, 254 KB/msg. Com stride=1
+        # seriam 346k pontos e 4 MB por mensagem - a 30 Hz satura a rede sem
+        # nenhum ganho de precisao para um costmap de 5 cm de resolucao.
+        self.declare_parameter('pointcloud_stride', 4)
+        # Faixa alinhada com o voxel_layer do nav2_params (0.05 m a 1.80 m de
+        # altura); aqui e distancia da camera, com folga nas duas pontas.
+        self.declare_parameter('pointcloud_z_min', 0.15)
+        self.declare_parameter('pointcloud_z_max', 4.0)
+        # Frame otico da camera. Precisa existir na arvore de TF do robo, ligado
+        # ao base_footprint - senao o costmap descarta a nuvem inteira.
+        self.declare_parameter('camera_frame_id', 'camera_color_optical_frame')
         
         # Recuperar parâmetros
         self.source_type = self.get_parameter('input_source').value
@@ -33,6 +47,11 @@ class DroidiansVisionNode(Node):
         self.enable_yolo = self.get_parameter('enable_yolo').value
         self.enable_face_rec = self.get_parameter('enable_face_rec').value
         self.loop_rate = self.get_parameter('loop_rate').value
+        self.publish_pointcloud = bool(self.get_parameter('publish_pointcloud').value)
+        self.pointcloud_stride = max(1, int(self.get_parameter('pointcloud_stride').value))
+        self.pointcloud_z_min = float(self.get_parameter('pointcloud_z_min').value)
+        self.pointcloud_z_max = float(self.get_parameter('pointcloud_z_max').value)
+        self.camera_frame_id = str(self.get_parameter('camera_frame_id').value)
 
         if not self.loop_rate or self.loop_rate <= 0:
             self.get_logger().warn(
@@ -84,7 +103,25 @@ class DroidiansVisionNode(Node):
         # BEST_EFFORT (sensor data) e a convencao do ROS 2 para imagem, e tambem
         # o que torna o topico legivel por rviz2 e pelos demais nos do robo.
         self.image_pub = self.create_publisher(Image, '/droidians/vision/image_raw', qos_profile_sensor_data)
-        self.depth_pub = self.create_publisher(Image, '/droidians/vision/depth_raw', qos_profile_sensor_data)
+
+        # ATENCAO: '/droidians/vision/depth_raw' publicava o COLORMAP (BGR de
+        # visualizacao), apesar do nome. Isso e inutil para navegacao. Agora sao
+        # dois topicos com nomes honestos:
+        #   depth        -> 16UC1 em milimetros, profundidade metrica de verdade
+        #   depth_colormap -> BGR, so para o olho humano / rviz
+        self.depth_pub = self.create_publisher(Image, '/droidians/vision/depth', qos_profile_sensor_data)
+        self.depth_colormap_pub = self.create_publisher(
+            Image, '/droidians/vision/depth_colormap', qos_profile_sensor_data)
+
+        # PointCloud2: e assim que a camera entra no costmap do udh1_navigation.
+        # O VoxelLayer de la ja e 3D e aceita varias observation_sources; hoje so
+        # recebe o LIDAR planar, que nao ve tampo de mesa nem obstaculo suspenso.
+        self.points_pub = self.create_publisher(
+            PointCloud2, '/droidians/vision/points', qos_profile_sensor_data)
+
+        # CameraInfo: sem os intrinsecos publicados, ninguem consegue reprojetar.
+        self.camera_info_pub = self.create_publisher(
+            CameraInfo, '/droidians/vision/camera_info', qos_profile_sensor_data)
         
         # Criar loop de execução periódico
         timer_period = 1.0 / self.loop_rate
@@ -160,15 +197,92 @@ class DroidiansVisionNode(Node):
             img_msg = self.convert_cv_to_img_msg(annotated_frame, stamp, "camera_color_optical_frame")
             self.image_pub.publish(img_msg)
             
-            # 3. Publicar Mapa de Calor de Profundidade
+            # 3. Colormap de profundidade (SO visualizacao)
             depth_colormap = self.active_source.get_depth_colormap()
             if depth_colormap is not None:
-                depth_msg = self.convert_cv_to_img_msg(depth_colormap, stamp, "camera_depth_optical_frame")
-                self.depth_pub.publish(depth_msg)
+                self.depth_colormap_pub.publish(
+                    self.convert_cv_to_img_msg(depth_colormap, stamp, self.camera_frame_id))
+
+            # 4. Profundidade metrica + nuvem de pontos + intrinsecos.
+            # E o que a navegacao consegue consumir de verdade.
+            self.publish_depth_products(depth_frame, stamp)
                 
         except Exception as e:
             self.get_logger().error(f"Erro geral no loop de visão: {e}")
             
+    def publish_depth_products(self, depth_frame, stamp):
+        """
+        Publica profundidade metrica (16UC1), nuvem de pontos e CameraInfo.
+
+        Tudo aqui carrega header com stamp e frame_id. Sem isso o tf2 nao
+        consegue transformar nada para odom/map e o costmap descarta a mensagem
+        silenciosamente - foi o motivo de a visao nao poder alimentar a navegacao.
+        """
+        if depth_frame is None:
+            return
+
+        try:
+            escala = self.active_source.get_depth_scale()
+        except Exception:
+            escala = 0.001
+
+        try:
+            from vision.pointcloud import (
+                depth_para_pontos, pontos_para_pointcloud2,
+                montar_camera_info, depth_para_16uc1,
+            )
+        except Exception as e:
+            self.get_logger().warn(f"Nuvem de pontos indisponivel: {e}")
+            return
+
+        # --- Profundidade metrica em milimetros (convencao ROS: 16UC1) ---
+        try:
+            depth_mm = depth_para_16uc1(depth_frame, escala)
+            if depth_mm is not None:
+                msg = Image()
+                msg.header.stamp = stamp
+                msg.header.frame_id = self.camera_frame_id
+                msg.height, msg.width = depth_mm.shape
+                msg.encoding = "16UC1"
+                msg.is_bigendian = 0
+                msg.step = msg.width * 2
+                msg.data = np.ascontiguousarray(depth_mm).tobytes()
+                self.depth_pub.publish(msg)
+        except Exception as e:
+            self.get_logger().warn(f"Falha ao publicar profundidade metrica: {e}")
+
+        # --- Intrinsecos e nuvem ---
+        try:
+            fx, fy, cx, cy = self.active_source.get_intrinsics()
+        except Exception:
+            return
+        if not fx or not fy:
+            # Sem intrinsecos validos a reprojecao daria nuvem sem sentido.
+            return
+
+        try:
+            altura, largura = depth_frame.shape[:2]
+            self.camera_info_pub.publish(
+                montar_camera_info(largura, altura, (fx, fy, cx, cy),
+                                   stamp, self.camera_frame_id))
+        except Exception as e:
+            self.get_logger().warn(f"Falha ao publicar CameraInfo: {e}")
+
+        if not self.publish_pointcloud:
+            return
+        try:
+            pontos = depth_para_pontos(
+                depth_frame, fx, fy, cx, cy,
+                depth_scale=escala,
+                stride=self.pointcloud_stride,
+                z_min=self.pointcloud_z_min,
+                z_max=self.pointcloud_z_max,
+            )
+            self.points_pub.publish(
+                pontos_para_pointcloud2(pontos, stamp, self.camera_frame_id))
+        except Exception as e:
+            self.get_logger().warn(f"Falha ao publicar nuvem de pontos: {e}")
+
     def convert_cv_to_img_msg(self, cv_image, stamp, frame_id):
         """Conversão nativa de frame OpenCV BGR para sensor_msgs.msg.Image sem cv_bridge"""
         # Normaliza para BGR de 3 canais: um frame mono publicado como "bgr8"

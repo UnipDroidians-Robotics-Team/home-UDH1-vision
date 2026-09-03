@@ -38,6 +38,10 @@ jobs:
       run: |
         python scripts/smoke_test_app.py
 
+    - name: Point Cloud Reprojection Tests
+      run: |
+        python scripts/test_pointcloud.py
+
     - name: Validate Dataset Configuration
       run: |
         python scripts/check_dataset.py
