@@ -95,7 +95,9 @@ names:
    - **Tamanho da imagem**: Padrão `640` pixels.
    - **Batch size**: Padrão `-1` (detecta a memória da placa de vídeo RTX 4060 automaticamente).
 
-O script rodará o treino local, aproveitará a aceleração da GPU NVIDIA e copiará automaticamente os pesos finais do modelo para **`models/best.pt`**.
+O script rodará o treino local, aproveitará a aceleração da GPU NVIDIA (ou CPU, se não houver)
+e copiará os pesos finais para **`models/best.pt`**, **preservando antes** a versão anterior em
+`models/backups/best_<data>.pt`. Se o treino sair pior que o modelo atual, é só restaurar o backup.
 
 ---
 

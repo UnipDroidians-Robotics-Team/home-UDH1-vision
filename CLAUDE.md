@@ -93,6 +93,20 @@ filho, senao **fechar a aba do navegador derruba a percepcao ROS 2 do robo**.
 dele derruba o app inteiro no boot, nao so o upload. `jinja2` idem, via
 `Jinja2Templates`. Por isso o CI importa o app.
 
+## Treinamento
+
+Dois caminhos, ambos pelo menu `python start_train.py`:
+
+- **Local** (`scripts/train_local.py`): usa `datasets/custom_dataset/` + `custom_dataset.yaml`.
+  Verificado rodando de verdade (2 epocas, CPU, Windows): mAP50 subiu 0.35 -> 0.73.
+- **Roboflow** (`scripts/train_custom.py`): baixa o dataset da nuvem e treina local. Exige
+  `pip install roboflow`. Credenciais vem do `.env` (`ROBOFLOW_API_KEY`, `_WORKSPACE`,
+  `_PROJECT`); a chave, se perguntada, usa `getpass` e nao ecoa.
+
+`models/best.pt` **nunca e sobrescrito sem backup**: `scripts/train_utils.py` copia a versao
+anterior para `models/backups/best_<data>.pt` antes. Sem isso, um treino ruim apagava pesos
+da equipe que nao tem download.
+
 ## Agents deste projeto (`.claude/agents/`)
 
 - **`ros2-reviewer`** — QoS, executor/callback groups, buffers, encodings, ciclo de vida.

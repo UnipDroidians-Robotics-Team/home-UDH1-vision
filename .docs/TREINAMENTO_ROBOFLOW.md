@@ -98,11 +98,18 @@ O script do projeto automatiza o download e o treinamento local, detectando e us
    python3 start_train.py
    ```
 3. No menu principal, digite **`2`** para selecionar a opção **"Treinamento via Roboflow"**.
-4. Insira as credenciais coletadas no **Passo 4** conforme solicitado no console:
-   - `Private API Key`
-   - `Workspace ID`
-   - `Project ID`
-   - `Versão do Dataset`
+4. As credenciais são lidas do arquivo **`.env`** (que é gitignored). Configure-o **antes**
+   de rodar, com os dados coletados no Passo 4:
+   ```env
+   ROBOFLOW_API_KEY=sua_private_api_key
+   ROBOFLOW_WORKSPACE=seu-workspace
+   ROBOFLOW_PROJECT=seu-projeto
+   ```
+   O script confirma no console o que encontrou (`obtido do .env/ambiente`) e só pergunta
+   o que estiver faltando. A API Key, se perguntada, **não é exibida enquanto você digita** —
+   assim ela não fica no scrollback do terminal nem no histórico do shell.
+
+   Depois ele pede apenas a **versão do dataset** (padrão `1`).
 5. Configure os parâmetros de treino (ou aperte **Enter** para usar as opções recomendadas):
    - **Épocas**: Padrão `50` (bom equilíbrio entre tempo e precisão).
    - **Tamanho da imagem**: Padrão `640` pixels.
@@ -110,8 +117,15 @@ O script do projeto automatiza o download e o treinamento local, detectando e us
 
 O script vai:
 - Baixar o dataset rotulado para a pasta `datasets/`.
-- Executar o treino do YOLOv8 utilizando aceleração por GPU (CUDA).
-- Copiar automaticamente o modelo treinado final (`best.pt`) para a pasta **`models/best.pt`**.
+- Executar o treino do YOLOv8 utilizando aceleração por GPU (CUDA), ou CPU se não houver.
+- Copiar o modelo treinado final para **`models/best.pt`**, **preservando antes** a versão
+  anterior em `models/backups/best_<data>.pt`. Isso importa: um treino ruim não apaga mais
+  os pesos bons da equipe — é só recuperar o backup.
+
+> [!NOTE]
+> Requer a biblioteca `roboflow` (`pip install roboflow`, já declarada no `requirements.txt`).
+> O script **não** a instala sozinho: alterar o seu ambiente sem você pedir seria efeito
+> colateral escondido.
 
 ---
 

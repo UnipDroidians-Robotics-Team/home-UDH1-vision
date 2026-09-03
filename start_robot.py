@@ -33,7 +33,7 @@ _active_proc = None # Guarda referência do subprocesso em execução (FastAPI o
 
 def clear_terminal():
     """Limpa a tela do terminal (Linux)."""
-    os.system("clear")
+    os.system("cls" if sys.platform == "win32" else "clear")
 
 def print_banner():
     """Exibe um cabeçalho gráfico estilizado no console indicando a inicialização do módulo do Robô."""

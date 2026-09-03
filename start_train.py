@@ -29,7 +29,7 @@ locale.getpreferredencoding = lambda: "UTF-8"
 
 def clear_terminal():
     """Limpa a tela do terminal (Linux)."""
-    os.system("clear")
+    os.system("cls" if sys.platform == "win32" else "clear")
 
 def print_banner():
     """Exibe um cabeçalho gráfico estilizado no console indicando o nome do módulo."""

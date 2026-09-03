@@ -12,6 +12,11 @@ from datetime import datetime
 # Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
 locale.getpreferredencoding = lambda: "UTF-8"
 
+# Permite importar train_utils tanto rodando 'python scripts/train_x.py' quanto
+# a partir da raiz do projeto.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from train_utils import salvar_pesos_treinados  # noqa: E402
+
 def print_banner():
     print("=" * 70)
     print("   DROIDIANS REAL CV - TREINAMENTO LOCAL PERSONALIZADO (YOLOv8)")
@@ -163,12 +168,10 @@ def main():
         
         if os.path.exists(best_weights_src):
             # Copiar os pesos para o diretório models/ do projeto
-            dest_dir = "models"
-            os.makedirs(dest_dir, exist_ok=True)
-            dest_path = os.path.join(dest_dir, "best.pt")
-            
-            shutil.copy(best_weights_src, dest_path)
-            print(f"[SUCESSO] Pesos copiados para: '{dest_path}'")
+            # Preserva os pesos anteriores antes de sobrescrever: 'models/best.pt'
+            # e treinado pela equipe e nao tem download.
+            dest_path = os.path.join("models", "best.pt")
+            salvar_pesos_treinados(best_weights_src, dest_path)
             print("=" * 70)
             print("Para testar no dashboard, inicie o stack usando: python start_test.py")
             print("E selecione a opcao 'Modelo Personalizado (best.pt)' no painel!")

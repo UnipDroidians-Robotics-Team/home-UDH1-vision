@@ -38,6 +38,9 @@ models/yolov8*.pt
 models/yolo*.pt
 # Allow tracking the custom trained model if desired
 !models/best.pt
+# Backups automaticos gerados a cada treino (models/backups/best_<data>.pt):
+# sao copias locais de seguranca, nao artefatos de equipe.
+models/backups/
 !models/README.md
 
 # Uploaded videos

@@ -21,3 +21,4 @@ mss
 # --- Utilitarios ---
 pyyaml           # usado por scripts/train_local.py
 inference-sdk
+roboflow         # download de datasets no scripts/train_custom.py

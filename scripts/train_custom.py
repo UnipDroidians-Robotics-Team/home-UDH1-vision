@@ -13,6 +13,11 @@ from datetime import datetime
 # Forçar codificação UTF-8 para evitar erros de decodificação 'ascii' no Ultralytics
 locale.getpreferredencoding = lambda: "UTF-8"
 
+# Permite importar train_utils tanto rodando 'python scripts/train_x.py' quanto
+# a partir da raiz do projeto.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from train_utils import salvar_pesos_treinados, obter_credencial  # noqa: E402
+
 def print_banner():
     print("=" * 70)
     print("   DROIDIANS REALSE CV - TREINAMENTO DE MODELO PERSONALIZADO (YOLOv8)")
@@ -39,17 +44,13 @@ def main():
         from roboflow import Roboflow
         print("  - Roboflow CLI/API ok!")
     except ImportError:
-        print("[AVISO] A biblioteca 'roboflow' nao esta instalada.")
-        print("Instalando roboflow...")
-        import subprocess
-        try:
-            subprocess.run([sys.executable, "-m", "pip", "install", "roboflow"], check=True)
-            from roboflow import Roboflow
-            print("  - Roboflow instalado com sucesso!")
-        except Exception as e:
-            print(f"[ERRO] Falha ao instalar roboflow automaticamente: {e}")
-            print("Instale manualmente usando: pip install roboflow")
-            sys.exit(1)
+        # Nao instalamos pacote por conta propria no meio da execucao: alterar o
+        # ambiente do usuario sem ele pedir e efeito colateral escondido. O pacote
+        # esta declarado no requirements.txt.
+        print("[ERRO] A biblioteca 'roboflow' nao esta instalada.")
+        print("Instale com: pip install roboflow")
+        print("(ela consta do requirements.txt: pip install -r requirements.txt)")
+        sys.exit(1)
 
     print("-" * 70)
     
@@ -58,17 +59,20 @@ def main():
     print("Voce pode obter essas informacoes na pagina de exportacao do Roboflow (YOLOv8 format).")
     print("-" * 70)
     
-    api_key = input("Digite sua API Key privada do Roboflow (Private API Key): ").strip()
+    # A chave sai do .env (gitignored), como o resto do projeto ja faz. So pergunta
+    # se faltar - e via getpass, que nao ecoa: digitada por input() ela ficaria
+    # visivel no terminal e no historico do shell.
+    api_key = obter_credencial("ROBOFLOW_API_KEY", "Private API Key do Roboflow", segredo=True)
     if not api_key:
-        print("[ERRO] API Key nao pode ser vazia.")
+        print("[ERRO] API Key nao pode ser vazia. Defina ROBOFLOW_API_KEY no arquivo .env.")
         sys.exit(1)
-        
-    workspace_name = input("Digite o nome do seu Workspace (ex: droidians-robotica): ").strip()
+
+    workspace_name = obter_credencial("ROBOFLOW_WORKSPACE", "Workspace (ex: droidians-robotica)")
     if not workspace_name:
         print("[ERRO] O nome do Workspace nao pode ser vazio.")
         sys.exit(1)
-        
-    project_name = input("Digite o nome do Projeto no Roboflow (ex: detect-box): ").strip()
+
+    project_name = obter_credencial("ROBOFLOW_PROJECT", "Projeto no Roboflow (ex: detect-box)")
     if not project_name:
         print("[ERRO] O nome do Projeto nao pode ser vazio.")
         sys.exit(1)
@@ -192,12 +196,10 @@ def main():
  
         if os.path.exists(best_weights_src):
             # Copiar os pesos para o diretorio models/ do projeto
-            dest_dir = "models"
-            os.makedirs(dest_dir, exist_ok=True)
-            dest_path = os.path.join(dest_dir, "best.pt")
-            
-            shutil.copy(best_weights_src, dest_path)
-            print(f"[SUCESSO] Pesos copiados para: '{dest_path}'")
+            # Preserva os pesos anteriores antes de sobrescrever: 'models/best.pt'
+            # e treinado pela equipe e nao tem download.
+            dest_path = os.path.join("models", "best.pt")
+            salvar_pesos_treinados(best_weights_src, dest_path)
             print("=" * 70)
             print("O Droidians RealSense CV Stack detectara automaticamente esse modelo")
             print("na proxima execucao!")
